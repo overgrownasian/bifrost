@@ -1,0 +1,9 @@
+@model Bifrost.Models.TimeRangeFields
+<fieldset id="@(Model.Prefix)-range" class="custom-time-range" data-history-days="@Model.HistoryDays" hidden disabled>
+<legend class="sr-only">Custom time range</legend>
+<div><label for="@(Model.Prefix)-start-local">Start (local time)</label><input type="datetime-local" id="@(Model.Prefix)-start-local" step="60" aria-describedby="@(Model.Prefix)-time-help" /><select id="@(Model.Prefix)-start-occurrence" aria-label="Start time occurrence during clock change" hidden></select></div>
+<div><label for="@(Model.Prefix)-end-local">End (local time)</label><input type="datetime-local" id="@(Model.Prefix)-end-local" step="60" aria-describedby="@(Model.Prefix)-time-help" /><select id="@(Model.Prefix)-end-occurrence" aria-label="End time occurrence during clock change" hidden></select></div>
+<input type="hidden" id="@(Model.Prefix)-start-utc" name="Query.Start" value="@Model.Start?.ToUniversalTime().ToString("O")" />
+<input type="hidden" id="@(Model.Prefix)-end-utc" name="Query.End" value="@Model.End?.ToUniversalTime().ToString("O")" />
+<p id="@(Model.Prefix)-time-help">Times in <span id="@(Model.Prefix)-time-zone">your browser's time zone</span>. Up to seven days per query.@(Model.HistoryDays is { } days ? $" Choose dates within the last {days} days." : " Available history depends on provider retention.")</p>
+</fieldset>

@@ -1,0 +1,14 @@
+@model Bifrost.Models.InvestigationResult
+<dialog id="ip-investigation-dialog" class="ip-investigation-dialog" aria-labelledby="ip-investigation-title" aria-describedby="ip-investigation-description">
+<form method="post" asp-page="/Index" asp-route-kind="ip" id="ip-investigation-form">
+<h2 id="ip-investigation-title">Begin an IP investigation?</h2>
+<p id="ip-investigation-address" class="ip-investigation-address"></p>
+<p id="ip-investigation-description">Leave this investigation and search for this IP using the same time window.</p>
+<input type="hidden" name="Query.Kind" value="IP" />
+<input type="hidden" name="Query.Account" id="ip-investigation-account" />
+<input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Start.ToString("O")" />
+<input type="hidden" name="Query.End" value="@Model.End.ToString("O")" />
+<div class="ip-investigation-actions"><button type="button" class="secondary-button" id="cancel-ip-investigation" autofocus>Cancel</button><button type="submit" class="primary-button" id="confirm-ip-investigation">Yes, investigate IP</button></div>
+</form>
+</dialog>

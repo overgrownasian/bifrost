@@ -1,0 +1,16 @@
+<aside class="inspector panel" aria-labelledby="inspector-title" tabindex="0">
+<div class="section-heading"><h2 id="inspector-title">Event inspector</h2><span id="inspector-position">Select an event</span></div>
+<div id="inspector-empty" class="empty-state"><span class="inspect-glyph" aria-hidden="true">⌕</span><h3>Look closer</h3><p>Select an event to inspect the evidence and its original record.</p></div>
+<div id="inspector-content" hidden>
+<p id="detail-network-alert" class="network-alert" hidden></p>
+<div id="record-sources" class="record-sources" hidden><label for="evidence-source">Evidence source</label><select id="evidence-source"></select><p>Matched by Microsoft sign-in ID and account. Select a source to inspect its details and original JSON.</p></div>
+<div class="inspector-head"><span id="detail-severity" class="severity"></span><span id="detail-source"></span><h3 id="detail-title" tabindex="-1"></h3><p id="detail-reputation-summary" class="reputation-summary"></p><p id="detail-summary"></p></div>
+<div class="segmented detail-tabs" aria-label="Detail view"><button type="button" class="active" data-detail-tab="evidence" aria-pressed="true">Evidence</button><button type="button" data-detail-tab="raw" aria-pressed="false">Raw record</button></div>
+<div id="detail-evidence">
+<section id="ip-context" hidden aria-labelledby="ip-context-title"><h4 id="ip-context-title">IP network context</h4><div id="detail-ip-context"></div><p class="ip-context-note">IP data by <a href="https://ipinfo.io" target="_blank" rel="noopener noreferrer">IPinfo Lite</a>.</p></section>
+<p class="record-interpretation" id="detail-interpretation"></p><p id="detail-authentication-network" class="authentication-network-note" hidden></p><dl class="detail-fields"><dt>Recorded at</dt><dd id="detail-time"></dd><dt id="detail-account-label">Account in record</dt><dd id="detail-account"></dd><dt>Devices</dt><dd id="detail-devices"></dd><dt>IP addresses</dt><dd id="detail-ips"></dd></dl>
+<section id="provider-details" hidden><h4 id="provider-details-title"></h4><dl class="detail-fields" id="detail-facts"></dl></section>
+</div>
+<div id="detail-raw" hidden><div class="raw-toolbar"><span>Original JSON</span><button type="button" class="text-button" id="copy-record">Copy JSON</button></div><pre id="raw-json" tabindex="0"></pre><span id="copy-status" role="status"></span></div>
+</div>
+</aside>

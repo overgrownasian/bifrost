@@ -1,0 +1,51 @@
+@inject Bifrost.Models.AccessMode Access
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="dark" />
+<title>@ViewData["Title"] · BIFROST</title>
+<link rel="icon" href="~/mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/sign-in-modal.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/time-range.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/ip-reputation.css" asp-append-version="true" />
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to investigation</a>
+<div class="app-shell">
+<aside class="rail" aria-label="Workspace">
+<a class="brand" asp-page="/Index" asp-route-kind="user" aria-label="BIFROST home"><img src="~/mark.svg" width="34" height="40" alt="" /><span>BIFROST<small>@(string.IsNullOrWhiteSpace(Configuration["Organization:Name"]) ? "Security investigations" : Configuration["Organization:Name"])</small></span></a>
+<div class="rail-divider"></div>
+<details class="workspace-navigation" open><summary>Investigations and connections</summary>
+<nav aria-label="Main navigation">
+@foreach (var type in InvestigationType.All)
+{
+    var active = ViewContext.RouteData.Values["page"]?.ToString() == "/Index" && Equals(ViewData["InvestigationKind"], type.Kind);
+    var glyph = type.Kind switch { InvestigationKind.User => "⌕", InvestigationKind.Device => "▣", InvestigationKind.IP => "◎", InvestigationKind.Email => "✉", _ => "▤" };
+<a asp-page="/Index" asp-route-kind="@type.Slug" class="nav-link @(active ? "current" : "")" aria-current="@(active ? "page" : null)"><span aria-hidden="true">@glyph</span>@type.Label</a>
+}
+<a asp-page="/Connections" class="nav-link settings-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "page" : null)"><span aria-hidden="true">◇</span> Connections</a>
+</nav></details>
+<div class="rail-note"><div class="bridge-line" aria-hidden="true"></div><p>Follow the evidence.<br />Connect the story.</p><span>Read-only workspace</span></div>
+<div class="operator"><span class="operator-avatar" aria-hidden="true">@(Access.LocalDemo ? "D" : Access.Provider == "Google" ? "G" : "E")</span><div><strong>@(Access.LocalDemo ? "Local preview" : User.Identity?.Name ?? Access.ProviderLabel)</strong><small>@(Access.LocalDemo ? "Sample data only" : Access.ProviderLabel + " authentication")</small></div></div>
+@if (!Access.LocalDemo && User.Identity?.IsAuthenticated == true)
+{
+<form method="post" asp-page="/Account" asp-page-handler="SignOut"><button class="quiet-button" type="submit">Sign out</button></form>
+}
+</aside>
+<main id="main" class="@ViewData["MainClass"]" tabindex="-1">@RenderBody()<footer class="workspace-footer"><span>BIFROST / Proof of concept</span><span>Evidence first. Actions later.</span></footer></main>
+</div>
+<script src="~/js/sign-in-evidence.js" asp-append-version="true" defer></script>
+<script src="~/js/time-range.js" asp-append-version="true" defer></script>
+<script src="~/js/sign-in-patterns.js" asp-append-version="true" defer></script>
+<script src="~/js/sign-in-modal.js" asp-append-version="true" defer></script>
+<script src="~/js/safe-links-modal.js" asp-append-version="true" defer></script>
+<script src="~/js/user-behavior.js" asp-append-version="true" defer></script>
+<script src="~/js/ip-investigation.js" asp-append-version="true" defer></script>
+<script src="~/js/ip-reputation.js" asp-append-version="true" defer></script>
+<script src="~/js/investigation-navigation.js" asp-append-version="true" defer></script>
+<script src="~/js/site.js" asp-append-version="true" defer></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

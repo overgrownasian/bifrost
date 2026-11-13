@@ -1,0 +1,122 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const context = { window: {} };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/Bifrost/wwwroot/js/sign-in-evidence.js"), "utf8"), context);
+const { merge, refresh, matchesSource, sourceLabel } = context.window.BifrostSignIns;
+let checks = 0;
+function check(name, run) { run(); console.log("PASS " + name); checks++; }
+function event(id, source, changes = {}) {
+    return { id, source, signInId: "fde9b6f9-b782-4c54-8b83-d6d93d876000", account: "alex@example.com",
+        timestamp: "2026-11-12T18:04:32Z", title: "Sign-in succeeded", severity: "unknown", isDetection: false,
+        kindLabel: "Activity", provider: source === "microsoft_graph" ? "Microsoft Entra (Graph)" : "Microsoft 365",
+        ips: ["192.0.2.1"], devices: [], facts: [], raw: { original: id, correlationId: "shared-correlation", payload: "<script>never execute</script>" }, ...changes };
+}
+const adlumin = event("adlumin-1", "endpoint_data", { severity: "informational", devices: ["WS-01"] });
+const graph = event("graph:1", "microsoft_graph");
+check("matching sign-in becomes one event with both unchanged source records", () => {
+    const before = JSON.stringify([adlumin, graph]);
+    const result = merge([adlumin, graph]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].id, graph.id);
+    assert.equal(result[0].sourceRecords.length, 2);
+    assert.equal(result[0].sourceRecords[0], graph);
+    assert.equal(result[0].sourceRecords[1], adlumin);
+    assert.equal(JSON.stringify([adlumin, graph]), before);
+    assert.equal(sourceLabel(result[0]), "Microsoft Graph + Adlumin");
+});
+check("merged event matches both product filters and the original Adlumin feed", () => {
+    const [result] = merge([adlumin, graph]);
+    for (const source of ["", "provider:Microsoft 365", "provider:Microsoft Entra (Graph)", "endpoint_data", "microsoft_graph"])
+        assert.equal(matchesSource(result, source), true);
+    assert.equal(matchesSource(result, "provider:Google Workspace"), false);
+});
+check("nearby attempts and shared correlation IDs never establish identity", () => {
+    const different = { ...graph, signInId: "another-sign-in", timestamp: adlumin.timestamp };
+    assert.equal(merge([adlumin, different]).length, 2);
+    assert.equal(merge([{ ...adlumin, signInId: null }, graph]).length, 2);
+    assert.equal(merge([adlumin, { ...graph, signInId: null }]).length, 2);
+    assert.equal(merge([adlumin, { ...graph, account: "another@example.com" }]).length, 2);
+    assert.equal(merge([adlumin, { ...graph, account: null }]).length, 2);
+});
+check("GUID and account casing do not create duplicate sign-ins", () => {
+    assert.equal(merge([adlumin, { ...graph, signInId: graph.signInId.toUpperCase(), account: graph.account.toUpperCase() }]).length, 1);
+});
+check("source-specific outcomes remain inspectable and detection evidence survives merging", () => {
+    const pending = { ...adlumin, isDetection: true, severity: "high", title: "Authorization pending", ips: ["192.0.2.1", "192.0.2.2"] };
+    const [result] = merge([pending, graph]);
+    assert.equal(result.isDetection, true);
+    assert.equal(result.kindLabel, "Detection");
+    assert.equal(result.severity, "high");
+    assert.equal(result.title, graph.title);
+    assert.equal(result.sourceRecords[1].title, "Authorization pending");
+    assert.equal(result.ips.length, 2);
+    assert.equal(result.devices[0], "WS-01");
+});
+check("multiple Adlumin feeds retain every original but count the sign-in once", () => {
+    const result = merge([adlumin, { ...adlumin, id: "adlumin-2", source: "detections", isDetection: true }, graph]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].sourceRecords.length, 3);
+    assert.equal(sourceLabel(result[0]), "Microsoft Graph + Adlumin");
+    assert.equal(result.reduce((sum, item) => sum + (item.isDetection ? 1 : 0), 0), 1);
+});
+check("refresh updates Graph evidence without accumulating duplicate rows or originals", () => {
+    let current = refresh([], { events: [graph], warnings: [] });
+    current = refresh(current, { events: [{ ...graph, title: "Updated sign-in" }], warnings: [] });
+    const result = merge([adlumin, ...current]);
+    assert.equal(current.length, 1);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].title, "Updated sign-in");
+    assert.equal(result[0].sourceRecords.length, 2);
+});
+check("partial refresh retains earlier Graph evidence and a complete empty refresh restores Adlumin", () => {
+    const partial = refresh([graph], { events: [], warnings: ["Incomplete"] });
+    assert.equal(merge([adlumin, ...partial]).length, 1);
+    const complete = refresh(partial, { events: [], warnings: [] });
+    const result = merge([adlumin, ...complete]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0], adlumin);
+    assert.equal(result[0].sourceRecords, undefined);
+});
+check("unmatched events and null timestamps survive in descending order", () => {
+    const unknown = event("unknown", "endpoint_data", { signInId: null, timestamp: null });
+    const newer = event("other", "endpoint_data", { signInId: "other", timestamp: "2026-11-12T19:00:00Z" });
+    const result = merge([unknown, adlumin, graph, newer]);
+    assert.equal(result.length, 3);
+    assert.equal(result[0], newer);
+    assert.equal(result[2], unknown);
+});
+check("merged sign-ins retain an outside-network flag from either source", () => {
+    const outside = { ...adlumin, outsideSourceIps: ["8.8.8.8"], outsideAuthenticationIps: ["8.8.8.8"], authenticationNetwork: { status: "outside", addresses: [{ address: "8.8.8.8", matchedRange: null }] } };
+    const inside = { ...graph, outsideAuthenticationIps: [], authenticationNetwork: { status: "expected", addresses: [{ address: "205.127.85.203", matchedRange: "205.127.0.0/16" }] } };
+    const [result] = merge([outside, inside]);
+    assert.equal(result.outsideAuthenticationIps.length, 1);
+    assert.equal(result.outsideAuthenticationIps[0], "8.8.8.8");
+    assert.equal(result.outsideSourceIps[0], "8.8.8.8");
+    assert.equal(result.sourceRecords[0].authenticationNetwork.status, "expected");
+    assert.equal(result.sourceRecords[1].authenticationNetwork.status, "outside");
+    assert.match(context.window.BifrostSignIns.networkDescription(inside), /within 205\.127\.0\.0\/16/);
+    assert.match(context.window.BifrostSignIns.networkDescription(outside), /outside expected networks/);
+    assert.equal(result.severity, "informational");
+    assert.equal(result.isDetection, false);
+});
+check("missing and unavailable network checks never read as expected", () => {
+    assert.match(context.window.BifrostSignIns.networkDescription({ authenticationNetwork: { status: "unknown" } }), /unknown/);
+    assert.match(context.window.BifrostSignIns.networkDescription({ authenticationNetwork: { status: "unavailable" } }), /unavailable/);
+    assert.equal(context.window.BifrostSignIns.networkDescription({}), "");
+});
+check("audit network details identify activity rather than sign-in and preserve private source uncertainty", () => {
+    const describe = context.window.BifrostSignIns.networkDescription;
+    const audit = { isAuthentication: false, sourceNetwork: { status: "outside", addresses: [{ address: "135.232.161.108", matchedRange: null, isPublic: true }] } };
+    assert.match(describe(audit), /^Activity source: 135\.232\.161\.108 \(outside expected networks\)/);
+    assert.match(describe({ ...audit, isAuthentication: true }), /^Authentication source:/);
+    assert.match(describe({ sourceNetwork: { status: "non-public", addresses: [{ address: "10.1.2.3", matchedRange: null, isPublic: false }] } }), /outside origin not inferred/);
+});
+check("custom network names retain the outside-network meaning and matching range", () => {
+    const describe = context.window.BifrostSignIns.networkDescription;
+    const value = describe({ sourceNetwork: { status: "outside", addresses: [{ address: "8.8.8.8", isPublic: true, matchedRange: null, networkLabel: "External DNS", namedRange: "8.8.8.0/24" }] } });
+    assert.match(value, /External DNS \[8\.8\.8\.0\/24\]/);
+    assert.match(value, /outside expected networks/);
+});
+console.log(`${checks} total sign-in evidence checks passed.`);

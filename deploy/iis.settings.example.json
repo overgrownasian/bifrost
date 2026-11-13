@@ -1,0 +1,14 @@
+{
+  "Storage": { "DataDirectory": "D:\\Bifrost\\data" },
+  "AllowedHosts": "bifrost.example.org",
+  "Organization": { "Name": "Your organization" },
+  "Authentication": { "Provider": "Entra", "AllowLocalDemo": false },
+  "AzureAd": {
+    "TenantId": "",
+    "ClientId": "",
+    "ClientSecret": ""
+  },
+  "Adlumin": { "TenantId": "", "ApiKey": "" },
+  "IpInfo": { "ApiKey": "" },
+  "AbuseIpDb": { "ApiKey": "" }
+}

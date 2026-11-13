@@ -1,0 +1,25 @@
+@model Bifrost.Models.InvestigationResult
+<div class="event-list" id="event-list">
+@foreach (var item in Model.Events.Take(100))
+{
+<button type="button" class="event-row @(item.IsSnapshot ? "snapshot-row" : "") @(item.OutsideSourceIps.Count > 0 ? "network-outside" : "")" data-event-id="@item.Id" aria-pressed="false">
+<time class="event-time" datetime="@item.Timestamp?.ToString("O")">@(item.Timestamp?.ToString("HH:mm:ss") ?? "Unknown")<small>@(item.Timestamp?.ToString("MMM dd") ?? "No time")</small></time>
+<span class="timeline-marker @item.Severity" aria-hidden="true"></span>
+<span class="event-copy"><strong>@item.Title</strong><small>@(item.Provider ?? item.Source.Replace("_", " ")) <span>/</span> @item.KindLabel <span>/</span> @(item.Devices.FirstOrDefault() ?? "Device not mapped")</small>@if (item.Provider is not null) { <span class="event-explanation">@item.Summary</span> }@if (item.OutsideSourceIps.Count > 0) { <span class="network-flag">Outside expected networks: @string.Join(", ", item.OutsideSourceIps)</span> }</span>
+<span class="severity @item.Severity">@item.Severity</span>
+</button>
+}
+</div>
+<nav class="timeline-pagination" aria-label="Timeline pages" id="timeline-pagination" hidden>
+<button type="button" class="secondary-button" id="timeline-previous" aria-controls="event-list">Previous</button>
+<span id="timeline-page-status" role="status" aria-live="polite"></span>
+<button type="button" class="secondary-button" id="timeline-next" aria-controls="event-list">Next</button>
+</nav>
+@if (Model.Events.Count > 100)
+{
+<noscript><p class="snapshot-note">Showing the first 100 of @Model.Events.Count retrieved events. Enable JavaScript to page through all retrieved evidence.</p></noscript>
+}
+@if (Model.Events.Count == 0)
+{
+<div class="empty-state" id="initial-empty"><h3>@(Model.Warnings.Count > 0 ? "No matching evidence was retrieved" : "No matching events")</h3><p>@(Model.IsDemo ? "Try the example shown in the demo notice to explore this investigation." : "Check the search value or change the time range. This view includes only evidence returned by the connected sources.")</p></div>
+}

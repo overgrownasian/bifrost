@@ -1,0 +1,25 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+let stored, unavailable = false;
+const context = { window: {}, Date, sessionStorage: {
+    getItem() { if (unavailable) throw Error("blocked"); return stored; },
+    setItem(key, value) { if (unavailable) throw Error("blocked"); stored = value; }
+} };
+vm.runInNewContext(fs.readFileSync("src/Bifrost/wwwroot/js/investigation-navigation.js", "utf8"), context);
+const api = context.window.BifrostInvestigationNavigation;
+const expires = Date.now() + 60000;
+api.save("one", expires, { source: "office365", outsideNetworks: true, entity: { type: "ips", value: "8.8.8.8" },
+    selected: "event-1", page: 2, behavior: "authentications", detailTab: "raw", expanded: true, scroll: 321, events: ["SECRET EVIDENCE"] });
+const restored = api.load("one");
+assert.equal(restored.source, "office365"); assert.equal(restored.outsideNetworks, true);
+assert.equal(restored.entity.value, "8.8.8.8"); assert.equal(restored.selected, "event-1"); assert.equal(restored.page, 2);
+assert.equal(restored.detailTab, "raw"); assert.equal(restored.scroll, 321); assert.equal(restored.expanded, true);
+assert(!stored.includes("SECRET EVIDENCE")); assert.equal(api.load("different").selected, null);
+for (let i = 0; i < 12; i++) api.save("entry-" + i, expires, {});
+assert.equal(JSON.parse(stored).length, 10); assert.equal(api.load("one").selected, null);
+stored = JSON.stringify([{ id: "old", expires: Date.now() - 1, state: { selected: "expired" } }, { id: "null", expires, state: null }]);
+assert.equal(api.load("old").selected, null); assert.equal(api.load("null").selected, null);
+stored = "invalid json"; assert.equal(api.load("any").page, 0);
+unavailable = true; api.save("blocked", expires, {}); assert.equal(api.load("blocked").source, "");
+console.log("PASS navigation restores filters/selection without evidence storage; isolates IDs, bounds retention and tolerates unavailable/malformed storage");

@@ -1,0 +1,22 @@
+namespace Bifrost.Models;
+
+public enum InvestigationKind { User, Device, IP, Email, File }
+
+public sealed record InvestigationType(InvestigationKind Kind, string Label, string InputLabel,
+    string Placeholder, string Description, string SubjectLabel, string Sample)
+{
+    public string Slug => Kind.ToString().ToLowerInvariant();
+    public static readonly InvestigationType[] All = [
+        new(InvestigationKind.User, "User Investigation", "Username or email", "name@example.com",
+            "Trace an account through its security activity.", "Investigated account", "alex.morgan@example.com"),
+        new(InvestigationKind.Device, "Device Investigation", "Hostname", "WORKSTATION-01",
+            "Find device activity, detections and related network evidence.", "Investigated device", "FIELD-LT-042"),
+        new(InvestigationKind.IP, "IP Investigation", "IP address", "203.0.113.84",
+            "Trace an IP address across source, destination and endpoint records.", "Investigated IP", "203.0.113.84"),
+        new(InvestigationKind.Email, "Email Investigation", "Sender or recipient email", "sender@example.com",
+            "Find sender, recipient and mailbox evidence in ingested email logs.", "Investigated email", "sender@example.net"),
+        new(InvestigationKind.File, "File Investigation", "Filename, path, file ID or hash", "report.pdf",
+            "Find file activity and detections across endpoint and cloud records.", "Investigated file", "report.pdf")
+    ];
+    public static InvestigationType For(InvestigationKind kind) => All.Single(type => type.Kind == kind);
+}

@@ -1,0 +1,1012 @@
+# BIFROST
+
+**Bridged Identity Framework for Rapid Operational Security**
+
+A read-only investigation workbench built with ASP.NET Core Razor Pages,
+C#, CSS and plain JavaScript. The sidebar provides User, Device, IP, Email and
+File Investigation, plus Connections. Every investigation uses the shared
+timeline, raw evidence inspector, local times and network filters.
+
+| Investigation | Search |
+| --- | --- |
+| User | Username or email text in ingested records; includes Recent sign-ins and All Safe Links clicks from Microsoft Graph. |
+| Device | Reported hostname, including a short name matching a fully qualified hostname. |
+| IP | One IPv4 or IPv6 address, matched exactly across source, destination and endpoint evidence. |
+| Email | Sender, recipient or mailbox-owner email address in ingested email fields. |
+| File | Exact filename, full path, file ID, or reported MD5/SHA-1/SHA-256 hash. |
+
+Routes are `/investigate/user`, `/investigate/device`, `/investigate/ip`,
+`/investigate/email` and `/investigate/file`; `/` remains the user view. All require
+the existing investigator role and antiforgery protection. Mobile navigation
+expands under **Investigations and connections**.
+
+Completed investigations are cached in server memory for 30 minutes per signed-in
+investigator. Back, reload and the sidebar reopen saved evidence without querying
+Adlumin or IPinfo again. Timeline filters, page, selected event, inspector tab and
+scroll position return with it. **Refresh evidence** explicitly runs a fresh search;
+relative windows advance, while custom bounds remain fixed. The slim saved-evidence
+bar shows load and expiry times in local time. Local threat-list checks use the
+latest downloaded copies even when evidence is restored.
+
+Opaque result URLs require the same investigator, tenant and investigation type.
+Network-range changes require a new search. Evidence remains server-side; browser
+session storage holds only view preferences and opaque IDs. Responses still use
+`no-store`. The cache is bounded to 128 MiB total / 64 MiB per result and may evict
+earlier under pressure. Expiration or a server restart removes saved results;
+unavailable entries show a new-search prompt. Graph sign-in and Safe Links dialogs
+remain independent on-demand queries. This cache is for navigation, not archival storage.
+
+These searches use the configured Adlumin feeds, including normalized and embedded
+provider records. Email searches use ingested mail metadata; file searches use
+reported file fields. Results depend on provider coverage and existing query limits.
+New investigations do not add mailbox, file-storage or endpoint-console permissions.
+Unknown or unsupported fields may remain only in raw evidence.
+
+Choose **Custom range…** under **Time range** to use calendar/date-time pickers
+for an exact start and end. This works across all five investigation types,
+Recent sign-ins and All Safe Links clicks. Pickers use the browser's local time
+zone, shown below the fields, and submit explicit UTC instants. Invalid local
+times during a daylight-saving gap are rejected; a repeated local hour exposes
+first/second occurrence choices with UTC offsets. Custom windows are limited to
+seven elapsed days (168 hours), cannot end in the future, and do not silently
+move forward on refresh. Main investigations can search older retained Adlumin
+data; Microsoft views retain their existing last-31-days validation.
+
+An explicit investigation window is inherited by both Microsoft dialogs and can
+be changed independently there. Presets still query a rolling window ending now.
+Custom fields stay collapsed for presets. Preset searches work without JavaScript;
+local custom time conversion requires JavaScript. Provider retention, pagination,
+record and response-size limits still apply to custom windows.
+
+## One organization per deployment
+
+Each deployment has its own sign-in configuration, Adlumin tenant, optional data
+connections, secrets and saved network ranges. It does not host multiple customers.
+Set `Organization:Name` (development `.env`: `BIFROST_ORGANIZATION`) to label the
+workspace. No organization-specific public IP ranges ship in the defaults.
+
+Investigator access and the accounts being investigated are separate:
+
+| Setting | Purpose |
+| --- | --- |
+| `Authentication:Provider=Entra` or `Google` | Choose one provider for investigator login. |
+| `Adlumin` | Investigate the Microsoft, Google and other evidence ingested by this organization. |
+| `MicrosoftGraph` | Optional direct Microsoft sign-in and Defender click queries, with either login provider. |
+| `AuthenticationNetworks:ExpectedCidrs` or Connections | This organization's expected networks. |
+
+An investigated person can have Microsoft accounts, Google accounts, or both;
+they do not need a Bifrost account. Exact full email addresses scope behavior
+counts. A bare username matching different actor addresses requires a full email
+before counts are shown; the timeline still retains the matching evidence.
+Microsoft sign-in account suggestions use Microsoft evidence only. Bifrost does
+not assume matching names identify the same person, resolve cross-provider aliases,
+or provide a persistent identity directory.
+
+The behavior summary currently uses Adlumin evidence. Direct Microsoft Purview
+audit queries and Google Reports behavior connectors are not implemented yet.
+Google investigator login does not grant Google Reports access. Future direct
+connectors must retain provider-specific identities, source coverage and native
+event IDs so unavailable data does not appear as a confirmed zero or count twice.
+
+Device and file queries send a plain alphanumeric prefilter token, then verify
+the complete value locally. Email searches prefilter by a sender/recipient local-part
+token and compare complete addresses. IPv6 searches scan the bounded time window
+without a text prefilter so equivalent address spellings can match; busy tenants
+may need a shorter lookback. Query operators are not sent from those search inputs.
+
+## Run locally
+
+For the private GitHub CI package and later Windows/IIS deployment, see
+[IIS deployment](docs/iis-deployment.md). CI runs without live API credentials;
+production deployment remains disabled until its IIS runner and configuration
+are provisioned. Saved server data and production credentials stay outside
+application release folders.
+
+This workstation was checked: SDK **10.0.404**, ASP.NET Core runtime **10.0.15**.
+The app targets **net10.0**; global.json pins the SDK feature band. No Node build,
+database or external frontend assets are required.
+
+From the repository root:
+
+~~~powershell
+dotnet restore Bifrost.slnx
+dotnet run --project src/Bifrost --launch-profile demo
+~~~
+
+Open [http://localhost:5187](http://localhost:5187). The sample account is
+**alex.morgan@example.com**; searching another account genuinely filters those
+sample records. Display times use the browser's local timezone, including daylight
+saving time; headings identify the zone and individual times show its abbreviation.
+Timeline dates, chart labels, inspector/provider facts and IP lookup times use the
+same zone. Raw JSON, API query windows and event ordering preserve their original
+instants. Without JavaScript, the timeline is explicitly labeled UTC.
+Stop the process with Ctrl+C before
+rebuilding on Windows.
+
+Anonymous demo access requires **Development**, **AllowLocalDemo=true**, a
+loopback request, and **no sign-in, Graph, Adlumin or IPinfo credentials**. Production
+requires configured Entra or Google Workspace investigator authentication. Once
+credentials are configured, use the HTTPS profile.
+
+## Investigator sign-in: Microsoft Entra
+
+For local development, BIFROST now reads **.env at the repository root** on
+startup. Copy the names in **.env.example**, or use your existing file:
+
+~~~dotenv
+ENTRA_APP_ID=<application-client-guid>
+ENTRA_TENANT_ID=<directory-tenant-guid>
+ENTRA_APP_SECRET=<client-secret-value>
+ADLUMIN_API_KEY=<api-key>
+ADLUMIN_TENANT_ID=<adlumin-tenant-id>
+ADLUMIN_PAGINATION_MODE=Scroll
+IPINFO_API_KEY=<optional-ipinfo-lite-key>
+~~~
+
+The Entra entries automatically enable Entra authentication unless
+`BIFROST_AUTH_PROVIDER=Google` is explicitly selected. **ENTRA_APP_SECRETID is
+ignored**: sign-in uses the secret value, not its ID. The two tenant IDs are
+separate settings. Use plain NAME=value entries with optional matching quotes;
+values are literal, with no variable expansion or shell execution. Full-line
+comments begin with # or ;. Keep comments on their own lines.
+The existing name `IPInfo_API` also maps to the IPinfo key; use one name. If both
+names exist, `IPINFO_API_KEY` takes precedence.
+
+Restart after changing .env, and run the **https** launch profile. .env is ignored
+by Git, is outside the web project/publish output, and is loaded only in
+Development. User Secrets, standard ASP.NET environment variables (for example
+AzureAd__ClientSecret), and command-line configuration override it, in that order.
+Production/IIS continues to use the server configuration described below.
+
+Authentication is implemented, including authorization code + PKCE, issuer
+validation through Microsoft.Identity.Web, secure HTTP-only session cookies,
+antiforgery protection, and an investigator role enforced on all investigation
+pages and handlers. A session lasts one hour without sliding renewal.
+
+1. In Microsoft Entra, register **BIFROST** as a **single-tenant web application**.
+2. Add Web redirect URIs:
+   - `https://localhost:7187/signin-oidc`
+   - `https://localhost:7187/signout-callback-oidc`
+   - Add the equivalent URLs for the production HTTPS hostname.
+3. Set the front-channel logout URL to `https://localhost:7187/signout-oidc`
+   for local testing (use the production hostname when deployed).
+4. Create an enabled app role with value **Bifrost.Investigator**, allowed member
+   type **Users/Groups**. In **Enterprise applications → BIFROST → Users and groups**,
+   assign the role to the intended investigators. Set **Assignment required** to Yes.
+5. Create a client secret and configure it locally as shown below. Workspace sign-in
+   itself needs no Graph API permissions; direct sign-in logs need the permission below. Apply organizational
+   Conditional Access/MFA policy to the enterprise application.
+6. Trust the development HTTPS certificate, then launch the HTTPS profile.
+
+~~~powershell
+dotnet dev-certs https --trust
+dotnet user-secrets set "Authentication:EntraEnabled" "true" --project src/Bifrost
+dotnet user-secrets set "AzureAd:TenantId" "<directory-tenant-guid>" --project src/Bifrost
+dotnet user-secrets set "AzureAd:ClientId" "<application-client-guid>" --project src/Bifrost
+dotnet user-secrets set "AzureAd:ClientSecret" "<secret-value>" --project src/Bifrost
+dotnet run --project src/Bifrost --launch-profile https
+~~~
+
+Use your secret-management workflow for actual secret values; never commit them.
+User Secrets are development-only storage outside the repository, not an encrypted
+production vault. Keep the registered callback URLs exact. The tenant must be a
+GUID; `common` and `organizations` are rejected.
+
+With Entra enabled and no Adlumin credentials, investigators still see labeled
+demo data. With Adlumin configured, live failures remain live failures and never
+substitute sample events. Role changes require a new sign-in to update an existing
+cookie; this prototype does not implement immediate session revocation.
+
+## Investigator sign-in: Google Workspace
+
+Use this alternative for a deployment whose investigators sign in with Workspace.
+An Entra tenant is not required. Create a Google OAuth **Web application** client
+in the organization's Google Cloud project and configure its consent audience.
+Register `https://localhost:7187/signin-google` and the equivalent callback for
+the deployment's production HTTPS hostname. Configure:
+
+~~~dotenv
+BIFROST_AUTH_PROVIDER=Google
+GOOGLE_AUTH_CLIENT_ID=<oauth-web-client-id>
+GOOGLE_AUTH_CLIENT_SECRET=<oauth-web-client-secret>
+GOOGLE_AUTH_DOMAINS=example.org
+GOOGLE_INVESTIGATORS=analyst@example.org,lead@example.org
+~~~
+
+Domains and investigator emails are comma-separated in `.env`. For production,
+use `Authentication__Provider=Google`, `GoogleAuthentication__ClientId`,
+`GoogleAuthentication__ClientSecret`, and indexed array environment variables
+such as `GoogleAuthentication__AllowedDomains__0=example.org` and
+`GoogleAuthentication__Investigators__0=analyst@example.org`.
+
+The standard OIDC middleware validates Google's signed ID token, issuer,
+audience, expiry and nonce; sign-in uses authorization code + PKCE. Bifrost also
+requires a verified email, an allowed `hd` hosted-domain claim and an explicitly
+listed investigator email before granting its investigator role. An email suffix
+alone does not authorize access. Only `openid`, `email` and `profile` are requested.
+See [Google's OIDC setup and claim reference](https://developers.google.com/identity/openid-connect/openid-connect).
+
+The Google allowlist is checked against the configured policy on each cookie
+request; restart after editing server settings. Sign-out ends the Bifrost session,
+not the browser's Google session. Google service-account/domain-wide-delegation
+settings for reporting are separate and do not belong in these OAuth client fields.
+Google authentication has offline middleware coverage; live Google consent and
+sign-in still need testing with an organization's OAuth client.
+
+## Connect Adlumin
+
+~~~powershell
+dotnet user-secrets set "Adlumin:ApiKey" "<api-key>" --project src/Bifrost
+dotnet user-secrets set "Adlumin:TenantId" "<adlumin-tenant-id>" --project src/Bifrost
+~~~
+
+The server uses `https://api.adlumin.com/v1/`, sends `x-api-key` and scopes
+requests with `tenant_id`. Credentials never enter browser JavaScript.
+Requests use IHttpClientFactory, cancellation, a 25-second per-request timeout,
+a 90-second overall budget, up to three retries with increasing backoff for HTTP
+429, and one retry for transient server failures. Retry-After is honored up to
+five seconds; longer waits are reported to the investigator instead.
+Redirects are disabled to keep the API key on its intended host.
+
+### API contract discrepancy
+
+The supplied brief describes **start/end/query**, 500 records and **scroll_id**.
+The public N-able reference checked during implementation instead describes
+**since/until/search**, **page/per_page** (maximum 100) and **total_count**.
+Both request modes are implemented; there is no automatic switch or invented
+query grammar.
+
+| Configuration | Behavior |
+| --- | --- |
+| `Adlumin:PaginationMode=Scroll` (default, verified against this tenant) | Sends ISO 8601 start/end and a type-specific plain-text prefilter (the username portion for user searches). Verifies the full typed subject locally. Splits ranges into windows of at most 24 hours, newest first, and follows scroll_id within each window. Stops when the reported total is reached, the page is empty, or the cursor is absent. |
+| `Adlumin:PaginationMode=Page` | Sends since/until, a free-text search, page and per_page=100. Follows total_count; otherwise continues full pages until a short/empty page. Also checks matches locally. |
+
+For the currently documented numbered-page contract:
+
+~~~powershell
+dotnet user-secrets set "Adlumin:PaginationMode" "Page" --project src/Bifrost
+~~~
+
+**Verify the contract against your tenant before relying on live results.**
+The configured tenant has been checked with the Scroll start/end format: a
+24-hour detections request returned real records in a records array with
+records_returned/total_records metadata. An empty result uses a failed field
+with value "No records found". Both shapes are supported; other failed responses
+remain errors. Firewall and endpoint_data return 500-record pages with scroll_id.
+The tenant's plain-text query parameter has been verified with matching account
+activity and a nonexistent-account control. Full email queries broaden the
+provider's search, so the prefilter uses the username portion and local matching
+still requires the complete user input.
+Seven-day queries succeeded initially but their continuation requests returned
+HTTP 403. Daily query windows avoid those large multi-day cursors. An initial
+authentication denial and a rejected continuation now produce different messages.
+Scroll tokens are consumed in the same request, never stored across investigations.
+Expired/rejected tokens are shown as incomplete evidence rather than restarting
+silently. URLs are rejected before reaching 8 KB.
+
+Defaults query **detections**, **endpoint_data**, and **firewall**. Live
+endpoint_data responses in this tenant contain historical account and Microsoft
+365 audit activity, despite the newer public reference describing a different
+contract. The allowlist also supports device_data, network_data and
+complete_endpoint_data. These remain disabled pending verification of their
+actual response and field maps. Aggregate objects are rejected as timeline records.
+
+### Mapping and completeness
+
+The UI consumes a provider-independent SecurityEvent. Normalization uses documented
+detection/firewall fields plus verified endpoint audit fields: event_time/timewritten,
+detection_type/activity/event_type/action, information/summary/message_raw,
+account_used/username_email/username, severity/severity_name, source/destination
+host names and addresses. No numeric risk score is converted into a severity.
+
+Add verified tenant fields under **Adlumin:Fields** using configuration arrays.
+For example, `Adlumin:Fields:Account:0=identity.username` adds that path.
+Literal dotted keys and nested dotted paths are supported. String timestamps must
+parse as dates; unknown timestamps stay unknown and are excluded from the chart.
+Other missing fields remain “Not mapped.” Original JSON is preserved.
+
+Supported list envelopes are a root array, data/results/records arrays, or
+hits.hits. Elasticsearch _source is used for mapping while the complete hit is
+preserved. Both total_count and total_records metadata are honored. Unknown
+envelopes raise an explicit error, not an empty “success.”
+
+Search is a case-insensitive **substring match across string values**, including
+nested records. It is an investigation lead, not proof of account ownership.
+Charts, counts and connections describe returned matches, not all tenant activity.
+Connections mean co-occurrence in matching records, not inferred causation.
+
+### Firewall evidence
+
+Firewall records receive readable action/application titles, source and destination
+IP/port routes, policy rules, zones, interfaces, NAT translations and session details.
+The tenant's original Palo Alto PAN-OS CEF messages supply fields that Adlumin leaves
+empty or relabels. Original CEF action/protocol values take precedence; conflicting
+Adlumin labels remain separate inspector facts. Source users, destination users and
+the reporting firewall are kept distinct. Parsed client hosts and connection/NAT
+IPs participate in device/IP searches and existing IPinfo enrichment.
+
+Threat logs show the reported signature and category. An alert is not described as
+a block or proof of compromise. Traffic records remain activity unless Adlumin
+delivers them as explicit detections; they are not authentication events. Numeric
+CEF severity and UBA scores are displayed as reported, without inferred risk levels.
+Occurrence times and original JSON are preserved. Processing times use local display.
+
+CEF parsing handles escaped separators and spaced values, with a 1 MiB/512-field
+limit. Malformed or duplicate-key CEF falls back to structured fields with a visible
+note. Vendor-specific custom slots are mapped only when their labels match. Other
+firewall formats receive available structured fields; arbitrary vendor text is not
+guessed. Provider facts precede external IP context in the inspector.
+
+References: [Palo Alto traffic CEF fields](https://docs.paloaltonetworks.com/strata-logging-service/log-reference/network-logs/network-traffic-log/network-traffic-cef-fields),
+[Palo Alto threat actions](https://docs.paloaltonetworks.com/ngfw/administration/monitoring/use-syslog-for-monitoring/syslog-field-descriptions/threat-log-fields),
+and the [CEF escaping standard](https://www.microfocus.com/documentation/arcsight/arcsight-smartconnectors-8.3/cef-implementation-standard/Content/CEF/Chapter%201%20What%20is%20CEF.htm).
+
+### SentinelOne evidence
+
+SentinelOne records forwarded through Adlumin receive provider-specific titles
+and device/IP mapping. Agent inventory records are labeled **Device status**,
+with the reported connection state and active-threat count. The inspector shows
+last logged-in user, agent version and last-seen time, protection modes, and
+separate remote-shell permission/session flags when those fields exist.
+Missing fields stay unknown; numeric UBA scores are not converted into severity.
+
+Use **Activity** to exclude status snapshots, **Device status** to inspect them,
+or choose **SentinelOne** in the product/feed filter. Activity charts exclude
+snapshots; relationship graphs still include their device/account associations.
+The total is labeled Records because status observations are not necessarily
+actions. Snapshot records remain individually selectable with their original JSON.
+
+Threat records expose supplied classification, analyst verdict, incident and
+mitigation status, file/hash and storyline details. Activity records use the
+provider's description and reported actor. These mappings follow the
+[documented SentinelOne field structures](https://github.com/elastic/integrations/blob/main/packages/sentinel_one/docs/README.md)
+and the tenant's observed agent record; threat/activity shapes also have synthetic
+regression fixtures. No successful remediation or new sign-in is inferred.
+Explicit Adlumin detections retain their detection classification.
+
+Flattened Adlumin fields take precedence over embedded message_raw/content JSON;
+embedded parsing is capped at 1 MiB. Malformed or larger embedded payloads remain
+available as raw evidence. No live SentinelOne console query or cross-snapshot
+state-change inference is performed.
+
+Browser verification used a live six-hour investigation with 407 records,
+including five SentinelOne agent snapshots. Product/type filtering, mapped
+device/IP details, original JSON and snapshot exclusion from the 402-record
+activity chart were verified. The updated controls also fit a 375-pixel viewport.
+
+### Microsoft 365 evidence
+
+Exchange **MailItemsAccessed** rows distinguish **Bind** message access from
+folder **Sync** using the reported `MailAccessType`. The title previews a subject
+or sync folder; the summary shows the reported client, folder, listed message
+entries and result. The inspector keeps folder/message associations with numbered
+subjects, message/item IDs, sizes, reported item times and client request IDs,
+plus mailbox owner, access role, client/application/session context and the
+original operation count. It shows up to 12 folders and 12 message entries, with
+explicit overflow notes and every original entry preserved in raw JSON.
+
+Operation counts and listed message entries are separate quantities; neither
+is a count of unique messages read by a person. Sync can cover messages that are
+not individually listed. Access does not establish a human read, and Exchange's
+`ExternalAccess` flag is separate from the configurable network-range assessment.
+No read count is added to User Behavior. See [Microsoft's MailItemsAccessed guidance](https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts).
+
+Exchange **Send**, **SendAs** and **SendOnBehalf** rows show the message subject
+and a compact recipient preview. Open the evidence inspector for reported To,
+CC, BCC, untyped recipients, recipient count, message size, internet/item IDs,
+folder at the operation, requested Save to Sent Items flag, attachment text,
+sensitivity, mailbox/delegation and client/application/session details.
+The embedded `Item` object and flattened recipient fields are supported; Email
+Investigation also searches explicit recipient categories and delegated mailbox
+addresses. Long recipient lists show the first 12 with an overflow note; raw JSON
+retains all entries. Full subjects remain available in the inspector.
+
+An untyped `Item.Recipients` or `recipientList` cannot establish To versus CC/BCC.
+Missing fields say **Not reported**, not **None**. The sending actor remains
+separate from the mailbox owner. A successful send audit does not establish final
+delivery or a read; failed or unknown results are labeled as attempts or recorded
+operations. See Microsoft's [Exchange audit schema](https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema#exchangemailboxauditrecord-schema).
+
+Choose **Microsoft 365** in the product/feed filter to inspect Entra sign-ins,
+directory audits and Office 365 audit records forwarded by Adlumin. Embedded
+message_raw/content JSON uses the same 1 MiB parsing bound as SentinelOne; the
+original record remains intact. Native occurrence time takes precedence over the
+forwarder's timestamp, with Adlumin processing time shown separately when present.
+
+Sign-ins name the application and use the native error code for their outcome.
+Code 70016 (AuthorizationPending) is labeled **Sign-in authorization pending**,
+not an unsuccessful attempt or a completed sign-in. Its original status detail
+remains visible. Missing application names are explicit, and application/resource
+IDs are shown when supplied; nearby timestamps alone do not establish that two
+records belong to the same authentication flow. This follows Microsoft's
+[error-code reference](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes).
+The inspector separates browser/device details, reported management/compliance,
+authentication requirement, MFA evidence, Conditional Access and risk fields.
+An existing MFA claim does not establish a fresh prompt, and a policy that was
+not applied does not become enforced because its authentication strength was
+satisfied. Applied policies and report-only evaluations are shown separately;
+inactive policy counts keep the inspector readable.
+
+Directory audits distinguish the initiating user/application from affected
+resources and list changed property names. File and mail audit records expose
+the operation, actor, file/resource, mailbox owner and reported result when
+available. Unified audit ResultStatus is not treated as authentication success.
+Defender TIMailData records expose subject, senders, recipients, reported verdict,
+delivery action/location and detection method. Explicit Phish/Malware verdicts
+join detections without assigning a severity or inferring that mail was blocked.
+Collector labels such as Office 365 General Events are not mapped as devices.
+
+These mappings follow the supplied Entra sign-in sample and observed tenant
+records, plus Microsoft's [sign-in status](https://learn.microsoft.com/en-us/graph/api/resources/signinstatus?view=graph-rest-1.0),
+[directory audit](https://learn.microsoft.com/en-us/graph/api/resources/directoryaudit?view=graph-rest-1.0),
+and [Office 365 audit schema](https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema).
+Unrecognized operations retain their original name; unmapped fields remain in
+the raw record. This is normalization of retrieved evidence, not a direct Graph
+or Defender query or a current security-state assessment.
+
+Verification: 77 automated checks passed. Live browser searches returned 2,072
+records for directory/file inspection and 165 records for sign-in/mail inspection,
+without provider warnings. Verified native sign-in time and MFA claim details,
+actor/target separation, file names, mail verdict versus delivery, raw evidence,
+product filtering and a keyboard-scrollable desktop inspector. The 375-pixel
+layout has no horizontal overflow and retains normal document scrolling.
+
+### Direct Microsoft Graph sign-ins
+
+The timeline's **Recent sign-ins** button queries Microsoft Graph using server-side
+credentials. By default it reuses the Entra sign-in app. To use a separate app,
+set all three `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId` and
+`MicrosoftGraph:ClientSecret` values (`GRAPH_TENANT_ID`, `GRAPH_APP_ID` and
+`GRAPH_APP_SECRET` in development `.env`). Partial explicit settings never borrow
+missing values from the sign-in app. This also allows Google investigator login
+with a Microsoft data connection. Set `MicrosoftGraph:Enabled=false`
+(`GRAPH_ENABLED=false`) to disable it. The button is hidden when this connection
+is disabled or unconfigured; Adlumin investigations remain available.
+
+No directory lookup is needed. In **Entra → App registrations → the data app → API
+permissions → Add a permission → Microsoft Graph → Application permissions**:
+
+1. Add **AuditLog.Read.All** and grant tenant-wide admin consent.
+2. Optionally add **Policy.Read.ConditionalAccess** with admin consent to include
+   applied Conditional Access policy details. The basic query works without it.
+
+Directory Reader is an Entra role, not the required application API permission.
+Neither that role nor Directory.Read.All/User.Read.All is needed for this query.
+The app permission allows tenant-wide audit-log reads, so the existing
+Bifrost.Investigator role remains required for every call. Microsoft requires
+Entra ID P1 or P2 to download sign-in logs; retention and licensing can limit
+available records and risk details.
+
+Enter the exact Entra user principal name (UPN). A unique matching account in the
+current Microsoft evidence is prefilled for review; a bare username is not guessed into a
+tenant domain. The button opens a sign-in overview modal, with an independent lookback of one
+hour to seven days, or a custom date/time window (initially the investigation's window). Each refresh queries
+through the current time, filters userPrincipalName exactly and requests the
+v1.0 auditLogs/signIns endpoint.
+Microsoft documents this endpoint for interactive and successful federated user
+sign-ins; it is not a complete workload-identity activity feed.
+
+The modal shows a stacked time histogram, outcome totals, applications, source
+IPs and IPinfo network/country context. Click an interval, application or IP to
+filter the newest-first list. The **Only outside our network** switch at the top
+filters the entire overview: chart, totals, applications, IPs and event list. It
+uses the source IP ranges saved on Connections, excludes unknown source IPs,
+and combines with outcome, application, IP and interval filters. The switch stays
+on through refreshes and reopening the modal; turn it off or choose **Clear filters**
+to restore all loaded sign-ins. The investigation timeline has the same switch
+for events with a known public source IP. All timestamps use the browser's local timezone. Code
+70016 remains **Authorization pending**, separate from unsuccessful attempts.
+Missing outcomes and source IPs stay unknown. Counts describe returned Graph
+records; partial results are explicitly labeled and cannot establish a complete
+sign-in history. Current IPinfo context is not a historical location or risk verdict.
+
+Graph queries do not append to or change the Adlumin investigation timeline.
+Within the modal, the same native Microsoft sign-in ID and account is shown once
+with **Microsoft Graph + Adlumin** provenance when matched in the investigation's
+evidence. Matching never uses ingestion IDs, correlation IDs, timestamps or IPs.
+**View evidence** exposes each source's facts and unchanged JSON. Outside-network
+flags survive if either source reports one; the source-specific facts explain it.
+Adlumin matches cover only the loaded investigation's evidence, even when the
+modal uses a wider lookback.
+
+Closing and reopening retains the loaded overview without another API request.
+**Refresh sign-ins** replaces it with a fresh query; no results from different
+windows or accounts are mixed. Closing during a query cancels it. The display
+starts with 50 rows and **Show more sign-ins** reveals the rest of the loaded
+result. The histogram and summaries count all returned sign-ins in the selected network
+scope, while list filters can narrow the individual rows further.
+
+The POST endpoint requires the investigator role and antiforgery protection.
+Tokens and secrets stay on the server; HTTP logging and redirects are disabled.
+Pagination is restricted to the same Graph endpoint, capped at four pages and
+1,000 scanned records, with 4 MiB per response, 8 MiB total retained input and a
+120-second overall Graph deadline. Token acquisition retains a 15-second timeout;
+each sign-in page has 60 seconds. The browser allows another 30 seconds for IP
+enrichment and response delivery, and shows a still-loading notice after 15 seconds.
+Closing the modal cancels the request. Timeouts identify authorization, the sign-in
+page, or the overall deadline, and retain earlier pages as explicitly partial results.
+A live seven-day query took 17.2 seconds in this tenant, exceeding the former
+15-second per-request limit. Account and date filters remain on every initial query,
+as [Microsoft recommends for sign-in queries](https://learn.microsoft.com/en-us/graph/api/signin-list?view=graph-rest-1.0).
+Permission failures, throttling, malformed responses
+and incomplete paging show a notice without removing existing evidence. Live
+Graph requests are disabled in the fictional demo.
+
+References: [signIns permissions and query contract](https://learn.microsoft.com/en-us/graph/api/signin-list?view=graph-rest-1.0),
+[sign-in licensing and fields](https://learn.microsoft.com/en-us/graph/api/resources/signin?view=graph-rest-1.0).
+
+### All Safe Links clicks
+
+The **All Safe Links clicks** button beside Recent sign-ins opens a separate
+Microsoft Defender history view, using the same server-side Graph connection.
+It queries `UrlClickEvents` through Graph `POST /v1.0/security/runHuntingQuery`
+for an exact UPN and a preset lookback or custom date/time window up to seven days. There is no blocked-only
+or threat-only filter: allowed, blocked, overrides and unfamiliar action values
+all remain visible. The action selector defaults to **All actions**.
+
+In the Graph data app's Entra registration, add **Microsoft Graph → Application
+permissions → ThreatHunting.Read.All**, then **Grant admin consent**. This is
+separate from `AuditLog.Read.All`; Directory Reader does not provide it. The
+tenant needs Defender for Office 365 advanced hunting available and Safe Links
+click tracking enabled. A permission or service failure is shown as unavailable,
+never as a successful zero-click result.
+
+Rows show local time, a URL preview as inert text, workload, action, threat verdict,
+warning click-through evidence, source IP and network context. Expand Click
+evidence for the full URL, redirect chain, network message ID, report ID and original
+record. These are **click-time** verdicts, not a current URL reputation lookup.
+A URL initially allowed can appear as allowed even if it was blocked later.
+No later verdict is inferred or fetched. Records sharing a report ID remain
+separate because a block and a warning override can share that ID.
+
+Each row now tells a short **click story**: the account clicked a URL in an email
+from the reported sender, with the reported subject. One additional hunting
+query reads `EmailEvents` for the loaded message IDs and exact recipient address,
+looking up to 30 days before the query's end so messages older than the click
+window can match. It uses the same `ThreatHunting.Read.All` permission; no mailbox
+body access or extra permission is needed. The latest available processing record
+per message/recipient supplies the From header, display name, subject, recipient,
+Return-Path, internet message ID, delivery metadata and email event time.
+Tracking parameters and long text are shortened in the sentence; the complete
+URL and subject remain in Click evidence and the separate provider records.
+
+The original click and related email remain separate evidence. Sender headers
+are reported values, not verified identities. Source IPs and click-time verdicts
+still come only from the click. Related email records are rechecked against the
+requested message IDs, recipient and time range; ambiguous matches stay unknown.
+Missing context, alias/shared-mailbox mismatches, Drafts/Sent clicks and exhausted
+retention do not remove a click or fabricate sender/subject details. If the email
+query fails or times out, already loaded clicks survive with an enrichment notice.
+Both queries share the 120-second deadline and each retains the 8 MiB response cap.
+
+This view stays separate from the Adlumin timeline and behavior totals to avoid
+double-counting overlapping sources. The outside-network switch uses only the
+reported client IP, and internal/private IPs reuse the existing lookup exclusions.
+Coverage depends on tracking, available retention and the requested window.
+The service retains at most 2,000 records with an explicit partial-result notice
+when an additional row is returned; shorten the lookback in that case. Requests
+have a 120-second deadline, an 8 MiB response cap, no automatic retries or redirects,
+and cancel when the modal closes. Tokens and credentials stay server-side.
+
+References: [Graph hunting permissions and API](https://learn.microsoft.com/en-us/graph/api/security-security-runhuntingquery?view=graph-rest-1.0),
+[UrlClickEvents fields and coverage](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table),
+[EmailEvents sender and subject fields](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table),
+[Safe Links click tracking](https://learn.microsoft.com/en-us/defender-office-365/safe-links-about).
+
+### Google Workspace evidence
+
+Google Reports activities forwarded by Adlumin receive **Google Workspace**
+product labels and readable action titles. Sign-in details distinguish successful
+login, failed login, reauthorization, challenge and verification events. The
+inspector shows reported challenge methods/results and suspicious flags without
+inferring that MFA is disabled or the account is safe. A passed challenge is not
+treated as a completed successful sign-in.
+
+Drive records expose file title/ID/type, owner, visibility, sharing target and
+permission changes when supplied. Admin activities distinguish the actor from the
+affected user or group. OAuth records expose application, client ID and scopes.
+Parameter handling preserves boolean false, large numeric identifiers and lists;
+arbitrary parameters and nested message values remain in the raw record.
+
+Multiple events remain one original Reports activity, with numbered event facts
+and no combined outcome. The inspector displays up to 12 events/list entries and
+explicitly notes additional details in the raw record. Native id.time drives the
+timeline, processing time is separate, and both display locally. Valid source IPs
+join the existing IPinfo enrichment; a tenant domain is not inferred to be a device.
+Explicit Adlumin detections and reported textual severity are preserved.
+
+These mappings follow the supplied reauthorization record and the official
+[Google login events](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/login),
+[Drive events](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/drive),
+[admin user events](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/admin-user-settings),
+and [OAuth events](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/token).
+This uses the existing Adlumin connection; no direct Google API access is added.
+Unrecognized event names are made readable while their original name remains in
+the inspector. Flattened fields take precedence over embedded message_raw/content
+JSON, which uses the existing 1 MiB parsing bound.
+
+The default cap is 10 page requests per source across all daily windows
+(configurable from 1–20). An investigation
+also stops at 5,000 matched records or 32 MiB of raw matched evidence, and each API
+response is bounded to 16 MiB. Limit notices distinguish record count from byte size,
+report retained records/bytes, and identify any later sources that were not queried.
+The timeline renders 100 rows per page; paging does not make another API query.
+Counts, charts, relationship filters and source/outside-network filters use all
+retrieved events. Original JSON remains available for every record. Without
+JavaScript, the first 100 events are shown with an explicit paging notice.
+Caps, repeated pages, missing continuation tokens,
+unknown schemas and provider failures produce visible completeness notices.
+Use a shorter window when results are partial. No data is stored in a database.
+
+### IP reputation
+
+Apple iCloud Private Relay is identified locally using
+[Apple's official egress CSV](https://mask-api.icloud.com/egress-ip-ranges.csv).
+Matching IPv4 and IPv6 addresses display **Apple iCloud Private Relay** in
+Connected evidence, timeline rows, IP network context, IP investigations and the
+Microsoft sign-in/click dialogs. Custom network names, outside-network classification,
+event severity and the five threat-list checks retain their independent meaning.
+Apple range membership is network identification, not a threat or trust verdict.
+
+The feed refreshes daily without an API key or sending investigated IPs to Apple.
+Connections shows feed health, range count and download time; **Refresh IP feeds**
+also refreshes Apple with the existing five-minute manual cooldown. The last good
+copy persists under `App_Data/ip-context`, and labels show a stale-feed suffix
+after 48 hours. Cached investigations are reclassified when reopened. The loader
+limits the feed to 32 MiB / 500,000 CSV rows and indexes ranges by prefix for fast
+IPv4/IPv6 lookups. `ApplePrivateRelay:Enabled=false` disables this identification.
+The current feed does not establish historical routing or the user's original IP.
+
+Investigations check downloaded [Spamhaus DROP IPv4/IPv6](https://www.spamhaus.org/blocklists/do-not-route-or-peer/)
+and [blocklist.de](https://www.blocklist.de/en/export.html) lists locally, plus
+[IPsum level 3](https://github.com/stamparm/ipsum) (at least three upstream lists),
+and [FireHOL Level 1](https://iplists.firehol.org/firehol_level1.html). Matches
+appear in the timeline and IP network context; IP Investigation also shows a
+reputation summary when Adlumin returns no events. Sources, matched CIDRs, dates,
+and stale copies remain visible. A no-match is never a safe verdict, and current
+intel is not evidence of historical reputation. Original event severity and raw
+records are preserved. Local checks also cover configured internal public IPs;
+external reputation checks skip internal, private and special-use addresses.
+
+The investigation summary and selected event summary show **IP Reputation Lists:
+Clear** or **Matched**. Clear applies only to the checked public IPs in loaded
+evidence when all enabled lists are current and none match. Incomplete coverage,
+disabled checks and private-only evidence have separate labels. A match in any
+list takes precedence, including a retained stale match. IP network context is
+at the top of the inspector's Evidence tab, with each IP's names, list results and
+IPinfo data grouped together. Per-IP blocklists start collapsed as **IP Blocklists:
+Matched X/Y**, counting matching lists rather than individual indicators. Expand
+to inspect each list and its match evidence; incomplete coverage gets a compact
+status, while private addresses show Not applicable. Each enabled list shows Clear in teal, Matched in
+coral, or an explicit stale/unavailable/refresh-failed status in amber. Matched
+rows retain stale-copy warnings, CIDRs, source attribution and dates.
+Matched IPs in Connected evidence and All related entities use orange-yellow
+text, borders and graph links, with a Threat-list match label and source names
+on hover. The warning remains visible when the IP is selected or filtered.
+
+Connections shows source health, indicator counts, attribution and a refresh button.
+Background refresh checks Spamhaus and FireHOL hourly,
+blocklist.de every 30 minutes, and IPsum every six hours.
+Manual refresh has a five-minute minimum interval. Source publication and download
+ages both matter: Spamhaus, IPsum and FireHOL become stale after 48 hours;
+blocklist.de after six hours.
+Missing or failed sources make no-match coverage incomplete. Valid downloaded
+copies are atomically saved under `App_Data/reputation` and survive restarts;
+failed updates retain the previous copy. Files retain the original data and
+Spamhaus copyright/metadata. The importer bounds downloads to 5 MiB and 250,000
+rows, accepts valid duplicate indicators without double counting, and uses fixed
+HTTPS source URLs with redirects disabled. Demo mode never downloads sources.
+
+Server settings under `IpReputation` include `Enabled`, `Spamhaus`, `BlocklistDe`,
+`Ipsum`, and `Firehol`, all enabled by default. Disable a source when its coverage
+or terms do not suit a deployment. Aggregators overlap other sources, so multiple
+matches are not necessarily independent reports. FireHOL includes unallocated/bogon
+ranges; membership does not prove observed abuse. These feeds need no API keys.
+
+**Check AbuseIPDB** is an explicit per-IP action using the server-side
+`AbuseIpDb:ApiKey` setting. Local development accepts `ABUSEIPDB_API_KEY` or the
+existing `ABUSEIPDB_API` in `.env`. [AbuseIPDB's CHECK API](https://docs.abuseipdb.com/#check-endpoint)
+returns its community confidence score, report and reporter counts, last report,
+ISP, usage type, domain, country and Tor flag for reports within 90 days. No reports
+are submitted. Keys use a request header and never reach the browser. Successful
+results are cached in bounded server memory for **12 hours** (cleared on restart);
+errors are cached for five minutes and rate limits impose a shared cooldown.
+Requests are serialized, time out after 12 seconds, and responses are limited to
+1 MiB. Internal ranges are rechecked before using the cache or contacting the API.
+Authentication, investigator role, POST antiforgery and strict IP validation protect
+lookup and refresh actions. Coverage and provider failures remain explicit.
+
+### User behavior
+
+IP addresses in the event inspector's evidence fields and network context are
+clickable. A confirmation shows the selected address; **Yes, investigate IP**
+leaves the current page and runs an IP investigation in the same tab, preserving
+the exact start and end of the loaded evidence. Cancel or Escape keeps the current
+investigation. The normal authorization, antiforgery and IP validation still apply;
+raw JSON remains unchanged and inert.
+
+User Investigation replaces the time histogram with eight selectable counts:
+authentications, email sends, sharing actions, file deletions, downloads, uploads, edits and
+Microsoft Safe Links clicks.
+This first view summarizes **observed Adlumin evidence**, not complete mailbox or
+file totals. Counts follow source, network, entity and record-type filters across
+all retrieved pages. Selecting a category filters the timeline; selecting it again
+or clearing filters restores the scope. Partial investigations remain labeled.
+
+Only recognized authentication records, explicit Microsoft 365 operations and Google Drive events are mapped. The
+reported actor must match the searched identity (case-insensitive full identity,
+or an exact username/local part for a bare username search). Recipients, mailbox
+owners, affected users and file owners do not establish who acted. Explicit failed,
+partial and unrecognized Microsoft outcomes are excluded from completed mail/file
+actions; missing outcome fields remain recorded actions. Safe Links counts click
+audit records, including blocked and pending clicks. Google side effects marked primary_event=false are excluded.
+Sharing includes grants, invitations and link creation, not proof of recipient access.
+
+Counts represent audit records per category, not unique files, messages or clicks.
+Known native audit IDs count once across duplicate feeds; every original remains
+available in the drilldown. Records without a native ID stay separate. A multi-event
+Google record can contribute once to each recognized category. Zero means none
+observed in the retrieved evidence. Other investigation types retain the time chart.
+
+**Authentications** filters recognized Microsoft sign-in/audit login records and
+Google login, failure, challenge and verification records for the searched actor.
+It includes unsuccessful, pending and unknown outcomes; it is not a successful-login
+total. Native sign-in or activity IDs deduplicate counts across feeds. This uses
+loaded Adlumin evidence; the separate Recent sign-ins button still queries Graph.
+
+**Safe Links clicks** recognizes Microsoft `TIUrlClickData` operations and
+`ThreatIntelligenceUrl` record type 41 forwarded by Adlumin. Selection shows the
+clicking account, URL host, reported block/pending/override action and native
+`TimeOfClick` in local time. The inspector retains the full URL as plain text,
+application, user IP, source message/service ID and unchanged raw evidence.
+`UserIp` drives outside-network filtering; destination URLs and collector IPs
+cannot substitute for a missing click source. Unknown action values remain unknown.
+Repeated native audit IDs count once; separate click/override records remain
+separate, even for the same URL or source message. Mail threat assessments, link
+rewrites and phishing-simulation operations do not count as Safe Links clicks.
+This audit feed covers block and override evidence, not all browsing or every
+Safe Links click. No new Microsoft permission is required to summarize records
+already available through Adlumin. See [Microsoft's URL time-of-click schema](https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema#url-time-of-click-events).
+
+Direct provider audit/report APIs are the intended source for broader totals;
+they are not connected to this summary yet. Microsoft Purview Audit Search through
+Graph supports historical Exchange/OneDrive/SharePoint actions. Google Admin SDK
+Reports supports Drive/Gmail audit and usage reports. Aggregate daily reports and
+event-window counts must remain distinct, with their source, coverage and refresh
+time visible. Do not add provider and Adlumin totals together.
+
+For the future Microsoft integration, the scoped application permissions are
+`AuditLogsQuery-Exchange.Read.All`, `AuditLogsQuery-OneDrive.Read.All`, and
+`AuditLogsQuery-SharePoint.Read.All` with admin consent; see the
+[Purview Audit Search API](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-post-auditlogqueries?view=graph-rest-1.0).
+Google audit queries use `https://www.googleapis.com/auth/admin.reports.audit.readonly`;
+daily usage reports use `https://www.googleapis.com/auth/admin.reports.usage.readonly`.
+These are separate from the existing Graph sign-in permissions. Tenant availability,
+licensing, audit latency and retention still need verification before relying on totals.
+
+### Named networks
+
+Open **Connections → Named networks** to add a CIDR, a custom name and an
+**Internal** or **External** classification per row, then select **Save network ranges**.
+For example, `205.124.110.0/24` can be named `DMZ Network` and `10.101.0.0/16`
+can be named `District Office Network`. Names apply to private and public IPv4
+and IPv6 addresses. Internal means part of your expected network, even when the
+range is publicly routable. External names remain outside your network and
+retain normal public IP enrichment. The most specific matching CIDR wins for
+both name and classification, allowing a named subnet inside a larger range
+or an explicit External exception within an Internal range.
+
+Existing string-only lists load as Internal ranges named `Internal Address`;
+saving converts them to a versioned list without losing ranges. New deployments start with
+an empty list and an explicit setup warning. Network assessment and public IPinfo
+lookups remain unavailable until this organization configures its ranges. An
+existing saved list is preserved and takes precedence over defaults.
+
+IPv4 and IPv6 CIDRs are
+supported; use network addresses with host bits cleared. The editor validates the
+entire list and rejects duplicate CIDRs, empty names, malformed ranges or oversized
+lists (128 rows, 80 characters per name). Edits require the existing **Bifrost.Investigator** role and antiforgery
+protection. Anonymous demo users can view but cannot save these settings.
+
+The timeline adds an amber **Outside expected networks** label when an event's
+reported public source IP does not match an Internal range. **Only outside our network** covers
+sign-ins and activity: Entra directory audit initiator IPs, Microsoft 365 client
+IPs (sender IP for email threat records), Google Workspace activity IPs, and firewall
+connection source IPs. It never substitutes destination, NAT, inventory or unrelated
+IPs for a missing source. Unknown, private and special-use sources are excluded.
+The inspector shows the custom name, classification and matching CIDR or explains
+an unknown/non-public assessment. Names also appear in connected IPs, IP Investigation,
+Recent sign-ins and Safe Links context. The Recent sign-ins modal remains limited to authentication events.
+
+Directory audit activity remains activity, including app consent and permission
+changes. Its reported IP is evidence of the audit activity, not proof of a device's
+location or sign-in origin. Severity and detection status remain the source's
+evidence; network membership is not a safety or threat verdict.
+
+Deduplicated sign-ins remain highlighted if either source reports an outside IP;
+the source selector preserves each source's own assessment. Counts and filters
+operate on the merged event. Re-run an open investigation after changing the
+list. Graph requests from an older investigation are rejected if the saved list
+has changed, preventing mixed network settings in one timeline.
+
+Changes apply without a restart and survive restarts in
+**App_Data/authentication-networks.json**, relative to the application's content
+root (`src/Bifrost` during local development). The file is outside the web root,
+ignored by Git and excluded from publish output. Preserve/back up this file
+during deployments. For IIS, grant the app-pool identity Modify access to this
+App_Data directory only. A failed save leaves the active list unchanged; stale
+edits are rejected. Unreadable saved settings produce an explicit network-check
+warning and can be repaired in Connections. `AuthenticationNetworks:ExpectedCidrs`
+in appsettings.json supplies defaults only until a saved list exists.
+
+### IPinfo Lite enrichment
+
+Set `IPINFO_API_KEY` (or the existing `IPInfo_API`) in the root .env, or configure
+`IpInfo:ApiKey` through User Secrets/server configuration. Investigator authorization
+protects all live investigations. No new frontend credential or public lookup
+endpoint is added. Sample investigations never call IPinfo.
+
+Adlumin investigations and Graph sign-in results display matching custom network
+names, separate from the provider's ISP/ASN name. Entries classified Internal
+keep the **Internal Address** status. Other RFC1918 IPv4 and unique-local IPv6
+addresses are labeled **Private IP address**. Both are classified locally and skip
+IPinfo, even when a previous lookup is cached. Configured internal ranges take
+precedence over private classification. List changes apply on the next search;
+if the list cannot be loaded, public lookups are skipped with an explicit notice.
+
+After retrieving evidence, BIFROST sends only unique external public IP addresses
+to the fixed `https://api.ipinfo.io/batch/lite` endpoint using a server-side Bearer
+header. Private, loopback, link-local, shared-address, multicast, documentation
+and other special-use ranges are excluded; IPv4-mapped IPv6 is normalized before
+checking. This conservatively excludes special protocol blocks even when they
+contain individual public exceptions. IPv6 lookups are limited to global unicast
+2000::/3 excluding special-use blocks.
+
+The graph and inspector display internal/private labels; the Graph sign-in modal
+uses the same classification. Other special-use addresses retain a distinct
+non-public label rather than being called private. The graph adds country/network
+labels for external addresses while retaining IP filtering. The inspector
+shows country, continent, network, ASN, network domain and lookup time, with IPinfo
+attribution. Enrichment stays separate from original JSON and event severity.
+These are current lookup results, not historical location or proof of ownership.
+Lite does not include city coordinates, VPN/proxy classification or reputation.
+
+Successful entries are cached in process for 24 hours, with a 2,048-entry bound.
+Each investigation makes at most one batch of 100 uncached IPs, prioritizing the
+most frequent addresses. There is an eight-second timeout, a 1 MiB response bound,
+no redirects, no retries, and no request logging for this client. Missing results,
+limits and provider failures have separate enrichment notices and per-IP status;
+the retrieved event evidence remains usable. Failed lookups are not cached.
+
+Verification: 95 checks passed, including Lite response mapping, canonical IP
+deduplication, private/special-use exclusions, cache reuse, bounded/partial/error
+responses, cancellation and authorization guards. A signed-in live investigation
+returned 169 records and enriched its public addresses without provider warnings;
+the school IP resolved to Utah Education Network / AS210. See the official
+[Lite schema](https://ipinfo.io/developers/lite-api) and
+[batch API](https://ipinfo.io/developers/batch-enrichment-api).
+
+## IIS deployment
+
+First check the actual Windows Server:
+
+~~~powershell
+dotnet --list-runtimes
+~~~
+
+Install a supported **.NET 10 Hosting Bundle** matching the server architecture,
+including ASP.NET Core Module V2. The workstation's installed runtime does not
+establish what is installed on the server.
+
+~~~powershell
+dotnet publish src/Bifrost/Bifrost.csproj -c Release -o artifacts/publish
+~~~
+
+The generated web.config uses ASP.NET Core in-process hosting. Deploy the
+published directory to a dedicated IIS site at its hostname root. Use an x64
+application pool, **No Managed Code**, and the normal integrated pipeline.
+Enable IIS Anonymous Authentication so ASP.NET Core can perform OIDC sign-in;
+do not enable IIS Windows Authentication for this app.
+
+Bind HTTPS with a trusted certificate. Grant the app-pool identity read/execute
+access to the deployment folder. Configure durable Data Protection key storage
+for that identity per Microsoft's IIS guidance so cookie keys survive recycling.
+
+Supply production settings through restricted server configuration or a secret
+store integration. For environment variables, use double underscores:
+
+| Variable | Value |
+| --- | --- |
+| ASPNETCORE_ENVIRONMENT | Production |
+| Authentication__Provider | Entra or Google |
+| Authentication__AllowLocalDemo | false |
+| Organization__Name | Optional organization label |
+| AzureAd__TenantId | Tenant GUID, for Entra login |
+| AzureAd__ClientId | Client GUID, for Entra login |
+| AzureAd__ClientSecret | Secret value, for Entra login |
+| GoogleAuthentication__ClientId | OAuth web client ID, for Google login |
+| GoogleAuthentication__ClientSecret | OAuth client secret, for Google login |
+| GoogleAuthentication__AllowedDomains__0 | Allowed Workspace hosted domain, for Google login |
+| GoogleAuthentication__Investigators__0 | Allowed investigator email, for Google login |
+| MicrosoftGraph__Enabled | true or false; defaults to true |
+| MicrosoftGraph__TenantId | Optional separate Microsoft data app tenant GUID |
+| MicrosoftGraph__ClientId | Optional separate Microsoft data app client GUID |
+| MicrosoftGraph__ClientSecret | Optional separate Microsoft data app secret |
+| Adlumin__TenantId | Adlumin tenant ID |
+| Adlumin__ApiKey | API key |
+| Adlumin__PaginationMode | Verified contract: Page or Scroll |
+| IpInfo__ApiKey | Optional IPinfo Lite API key |
+| AllowedHosts | Exact production hostname |
+
+Restart the pool after configuration changes. User Secrets are not loaded in
+Production. Restrict access to secret-bearing server configuration and track
+client-secret expiry. Keep development settings disabled even on an internal
+server. The application is not configured for an arbitrary additional reverse
+proxy or subpath deployment.
+
+Verify that an unauthenticated visit redirects to the selected provider, an
+unauthorized user cannot investigate, an authorized investigator can search, and sign-out ends
+the local session. Then compare a narrow live investigation with the Adlumin
+console before broadening the time range.
+
+## Checks and structure
+
+~~~powershell
+dotnet run --project tests/Bifrost.Checks
+node tests/sign-in-evidence.checks.cjs
+node tests/sign-in-patterns.checks.cjs
+node tests/sign-in-loading.checks.cjs
+node tests/timeline-pagination.checks.cjs
+node tests/user-behavior.checks.cjs
+node tests/safe-links-modal.checks.cjs
+node tests/time-range.checks.cjs
+node tests/investigation-navigation.checks.cjs
+node tests/ip-reputation.checks.cjs
+dotnet build Bifrost.slnx -c Release
+~~~
+
+The small executable check suite covers normalization, raw evidence, input
+validation, both pagination modes, repeated/oversize pages, retry/timeout and
+partial failures, production authentication requirements, an offline OIDC/PKCE
+challenge, role enforcement with a signed test token and cookie, and antiforgery.
+The role check exercises the actual configured token handler: Microsoft.Identity.Web
+replaces the default handler, so inbound mapping must also be disabled on that
+instance to preserve the roles claim. The suite uses fake API responses and fixed
+OIDC metadata, never real tenant credentials.
+Organization checks cover Google-only login, verified Workspace investigator
+allowlisting, separate cookie names, PKCE challenges, optional independent
+Microsoft credentials, provider-specific identity hints, and empty network defaults.
+The Node self-check exercises the browser's actual sign-in merging code, covering
+identity matching, source filters, preserved originals, counts and refreshes. It
+uses only built-in Node modules; the application has no Node runtime dependency.
+
+- `src/Bifrost/Pages`: Razor pages and shared timeline/inspector partials.
+- `src/Bifrost/Services`: Adlumin client, normalization, demo data and orchestration.
+- `src/Bifrost/Models`: event model, configuration and authentication startup guard.
+- `src/Bifrost/wwwroot`: local CSS, JavaScript and bridge mark.
+- `tests/Bifrost.Checks`: contract and security self-checks.
+- `DESIGN.md`: visual decisions.
+
+No remediation, SIEM ingestion, database, Graph directory-profile lookup, investigation
+persistence or audit store is included. Entra app credentials, interactive sign-in,
+denial of users without the investigator role, access with an assigned role,
+live Adlumin detections/account matching, and firewall pagination have been verified.
+A signed-in one-hour investigation returned 930 matching records with no provider
+warnings, including endpoint audit activity; timeline selection and raw evidence
+inspection were checked in the browser. A seven-day investigation returned 2,180
+matches before the former 16 MiB evidence cap, with an explicit partial-result notice.
+After increasing the evidence budget to 32 MiB and paging the timeline, the same
+24-hour user investigation returned 4,170 events without completeness warnings.
+Desktop/mobile paging, filtering across all records, and original JSON inspection
+were verified; 260 automated checks passed.
+A query that reaches a page, time, or evidence-size limit is explicitly partial;
+zero returned matches do not establish a complete absence of activity.
+Full-window result completeness, additional Adlumin sources, and deployment to
+an actual IIS server still require environment acceptance testing.
+
+References: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect),
+[Microsoft Entra web authentication](https://learn.microsoft.com/en-us/entra/msidweb/getting-started/quickstart-webapp),
+[app roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps),
+[IIS hosting](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/?view=aspnetcore-10.0),
+[Adlumin detections](https://developer.n-able.com/adlumin/reference/get_detections),
+[Adlumin firewall](https://developer.n-able.com/adlumin/reference/get_firewall).

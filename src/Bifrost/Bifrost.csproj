@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>bifrost-local-development</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Remove="App_Data/**" />
+    <None Remove="App_Data/**" />
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <Content Remove="appsettings.Local.json;appsettings.Production.json;secrets.json" />
+    <None Remove="appsettings.Local.json;appsettings.Production.json;secrets.json" />
+    <PackageReference Include="Microsoft.Identity.Web" Version="4.18.0" />
+  </ItemGroup>
+
+</Project>

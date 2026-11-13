@@ -1,0 +1,8 @@
+@page
+@model AccountModel
+@{ ViewData["Title"] = Model.ProviderLabel + " sign-in"; }
+<section class="account-panel panel">
+<h1>@(Model.Failed ? "Sign-in could not be completed" : User.Identity?.IsAuthenticated == true ? "Investigator access required" : "Sign in to BIFROST")</h1>
+<p>@(Model.Failed ? "Try signing in again. If the problem continues, ask your administrator to check sign-in configuration and investigator access." : User.Identity?.IsAuthenticated == true ? Model.Google ? "Ask your administrator to add your verified Workspace email to Bifrost's investigator allowlist." : "Ask your Entra administrator to assign the Bifrost.Investigator application role to your account." : "Use your organization's " + Model.ProviderLabel + " account to access the investigation workspace.")</p>
+<form method="post" asp-page-handler="SignIn"><button type="submit" class="primary-button">Sign in with @Model.ProviderLabel</button></form>
+</section>

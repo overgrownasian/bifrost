@@ -1,0 +1,437 @@
+(() => {
+    "use strict";
+    const navigation = document.querySelector(".workspace-navigation");
+    const narrowNavigation = matchMedia("(max-width: 950px)");
+    if (navigation) {
+        navigation.open = !narrowNavigation.matches;
+        narrowNavigation.addEventListener("change", event => { navigation.open = !event.matches; });
+    }
+    const search = document.getElementById("investigation-search");
+    const searchTime = search ? window.BifrostTimeRange.bind(search, "investigation") : null;
+    const cacheTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+    document.querySelectorAll("[data-cache-time]").forEach(node => { node.textContent = cacheTime.format(new Date(node.dateTime)); });
+    search?.addEventListener("submit", event => {
+        if (!searchTime.read()) { event.preventDefault(); return; }
+        document.querySelectorAll('#investigation-search button[type="submit"],button[form="investigation-search"]').forEach(button => { button.disabled = true; });
+        if (event.submitter) event.submitter.textContent = "Investigating…";
+        search.setAttribute("aria-busy", "true");
+    });
+    window.addEventListener("pageshow", event => { if (event.persisted) window.location.reload(); });
+    const dataElement = document.getElementById("investigation-data");
+    if (!dataElement) return;
+    const data = JSON.parse(dataElement.textContent);
+    window.BifrostReputation.renderSummary(document.getElementById("investigation-reputation-summary"),
+        [...data.events.flatMap(event => event.ips), ...Object.keys(data.ipReputations || {})], data);
+    const investigatedReputation = document.getElementById("investigated-ip-reputation");
+    if (investigatedReputation) window.BifrostReputation.render(investigatedReputation, data.account, data);
+    const signIns = window.BifrostSignIns;
+    const byId = new Map(data.events.map(event => [event.id, event]));
+    let rows = [];
+    const eventList = document.getElementById("event-list");
+    const savedInvestigation = document.getElementById("investigation-cache-id");
+    const navigationState = window.BifrostInvestigationNavigation;
+    const restored = navigationState.load(savedInvestigation?.value);
+    const state = { ...restored, behaviorIds: null };
+    const saveNavigation = () => navigationState.save(savedInvestigation?.value, Date.parse(savedInvestigation?.dataset.expires), { ...state, scroll: window.scrollY });
+    window.addEventListener("pagehide", saveNavigation);
+    const behaviorPanel = document.getElementById("behavior-actions");
+    const behavior = window.BifrostUserBehavior;
+    if (!behavior.categories.some(category => category.key === state.behavior)) state.behavior = "";
+    document.getElementById("source-filter").value = state.source;
+    state.source = document.getElementById("source-filter").value;
+    document.getElementById("outside-networks-filter").checked = state.outsideNetworks;
+    const behaviorButtons = new Map();
+    if (behaviorPanel) {
+        for (const category of behavior.categories) {
+            const button = document.createElement("button"), count = document.createElement("strong"), label = document.createElement("span");
+            button.type = "button"; button.className = "behavior-action"; button.title = category.detail;
+            button.dataset.behavior = category.key; button.setAttribute("aria-pressed", "false");
+            label.textContent = category.label; button.append(count, label); behaviorPanel.append(button);
+            button.addEventListener("click", () => { state.behavior = state.behavior === category.key ? "" : category.key; applyFilters(); });
+            behaviorButtons.set(category.key, { button, count });
+        }
+    }
+    const svgNS = "http://www.w3.org/2000/svg";
+    const start = Date.parse(data.start), end = Date.parse(data.end);
+    const bucketWidth = (end - start) / 12;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const dateFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone, timeZoneName: "short" });
+    const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone });
+    const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", timeZone, timeZoneName: "short" });
+    const axisFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone, timeZoneName: "short" });
+    const formatTime = value => value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : "Not mapped";
+    document.querySelectorAll("[data-time-zone]").forEach(label => { label.textContent = timeZone; });
+    document.querySelectorAll(".event-time[datetime]").forEach(element => {
+        const date = new Date(element.dateTime);
+        if (!Number.isFinite(date.getTime())) return;
+        const day = document.createElement("small");
+        day.textContent = dayFormat.format(date);
+        element.replaceChildren(document.createTextNode(clockFormat.format(date)), day);
+        element.title = formatTime(element.dateTime);
+    });
+    document.querySelectorAll(".chart-axis time[datetime]").forEach(element => {
+        element.textContent = axisFormat.format(new Date(element.dateTime));
+    });
+    const setText = (id, value) => { document.getElementById(id).textContent = value; };
+    const bucketOf = event => event.timestamp ? Math.min(11, Math.max(0, Math.floor((Date.parse(event.timestamp) - start) / bucketWidth))) : -1;
+    const svg = (name, attrs = {}) => {
+        const element = document.createElementNS(svgNS, name);
+        Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
+        return element;
+    };
+
+    function selectEvent(event, scroll = false, sourceId = null) {
+        state.selected = event?.id ?? null;
+        saveNavigation();
+        rows.forEach(row => {
+            const selected = row.dataset.eventId === state.selected;
+            row.classList.toggle("selected", selected);
+            row.setAttribute("aria-pressed", selected);
+        });
+        document.getElementById("inspector-empty").hidden = !!event;
+        document.getElementById("inspector-content").hidden = !event;
+        document.querySelector(".inspector").scrollTop = 0;
+        setText("inspector-position", event ? (data.isDemo ? "Sample record" : signIns.sourceLabel(event)) : "Select an event");
+        if (!event) return;
+        const outside = event.outsideSourceIps || [];
+        document.getElementById("detail-network-alert").hidden = outside.length === 0;
+        window.BifrostIpInvestigation.render(document.getElementById("detail-network-alert"), "Source IP outside expected networks: " + outside.join(", "), outside);
+        const originals = event.sourceRecords || [event];
+        const sourcePicker = document.getElementById("evidence-source");
+        sourcePicker.replaceChildren();
+        document.getElementById("record-sources").hidden = originals.length < 2;
+        originals.forEach(record => sourcePicker.add(new Option(
+            record.source === "microsoft_graph" ? "Microsoft Graph" : "Adlumin / " + record.source.replaceAll("_", " "), record.id)));
+        event = originals.find(record => record.id === sourceId) || originals[0];
+        const renderIps = (element, text) => window.BifrostIpInvestigation.render(element, text, event.ips);
+        sourcePicker.value = event.id;
+        const networkNote = signIns.networkDescription(event);
+        document.getElementById("detail-authentication-network").hidden = !networkNote;
+        renderIps(document.getElementById("detail-authentication-network"), networkNote);
+        const badge = document.getElementById("detail-severity");
+        badge.className = "severity " + event.severity;
+        badge.textContent = event.severity;
+        setText("detail-source", (event.provider ? event.provider + " / " : "") + event.kindLabel + " / " + event.source.replaceAll("_", " "));
+        setText("detail-title", event.title);
+        window.BifrostReputation.renderSummary(document.getElementById("detail-reputation-summary"), event.ips, data);
+        renderIps(document.getElementById("detail-summary"), event.summary);
+        setText("detail-time", formatTime(event.timestamp));
+        setText("detail-account", event.account || "Not mapped");
+        setText("detail-account-label", event.accountLabel);
+        setText("detail-interpretation", event.interpretation);
+        setText("detail-devices", event.devices.join("\n") || "Not mapped");
+        renderIps(document.getElementById("detail-ips"), event.ips.join("\n") || "Not mapped");
+        const ipContext = document.getElementById("detail-ip-context");
+        ipContext.replaceChildren();
+        document.getElementById("ip-context").hidden = event.ips.length === 0;
+        for (const ip of event.ips) {
+            const info = data.ipDetails?.[ip];
+            const entry = document.createElement("section");
+            entry.className = "ip-context-entry";
+            entry.setAttribute("aria-label", "Network and reputation for " + ip);
+            const heading = document.createElement("h5");
+            renderIps(heading, ip);
+            entry.append(heading);
+            if (info?.status !== "available") {
+                const note = document.createElement("p");
+                note.className = "ip-context-note";
+                note.textContent = info?.message || (data.isDemo ? "Sample address. No external lookup performed." : "IP enrichment unavailable.");
+                entry.append(note);
+            }
+            window.BifrostReputation.render(entry, ip, data);
+            if (info?.status === "available") {
+                const fields = document.createElement("dl");
+                fields.className = "detail-fields";
+                for (const [label, value] of [
+                    ["Country", info.country && info.countryCode ? info.country + " (" + info.countryCode + ")" : info.country || info.countryCode],
+                    ["Continent", info.continent], ["Network", info.network], ["ASN", info.asn],
+                    ["Network domain", info.domain], ["Looked up at", formatTime(info.lookedUpAt)]
+                ]) {
+                    const term = document.createElement("dt"), definition = document.createElement("dd");
+                    term.textContent = label;
+                    definition.textContent = value || "Not provided by IPinfo";
+                    fields.append(term, definition);
+                }
+                entry.append(fields);
+            }
+            ipContext.append(entry);
+        }
+        const facts = document.getElementById("detail-facts");
+        facts.replaceChildren();
+        document.getElementById("provider-details").hidden = !event.facts.length;
+        setText("provider-details-title", (event.provider || "Record") + " details");
+        for (const fact of event.facts) {
+            const label = document.createElement("dt"), value = document.createElement("dd");
+            label.textContent = fact.label;
+            renderIps(value, fact.timestamp ? formatTime(fact.timestamp) : fact.value);
+            facts.append(label, value);
+        }
+        setText("raw-json", JSON.stringify(event.raw, null, 2));
+        setText("copy-status", "");
+        document.querySelectorAll(".entity-node").forEach(node => {
+            node.classList.toggle("related", event[node.dataset.type].some(value => value.toLowerCase() === node.dataset.value.toLowerCase()));
+        });
+        drawConnections();
+        if (scroll && matchMedia("(max-width: 720px)").matches) {
+            document.getElementById("detail-title").focus({ preventScroll: true });
+            document.querySelector(".inspector").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+        }
+    }
+
+    function renderRows(events) {
+        const element = (tag, text, className) => {
+            const node = document.createElement(tag);
+            if (text !== null) node.textContent = text;
+            if (className) node.className = className;
+            return node;
+        };
+        rows = events.map(event => {
+            const outside = event.outsideSourceIps || [];
+            const row = element("button", null, "event-row" + (event.isSnapshot ? " snapshot-row" : "") + (outside.length ? " network-outside" : ""));
+            row.type = "button"; row.dataset.eventId = event.id; row.setAttribute("aria-pressed", "false");
+            const date = new Date(event.timestamp), validTime = event.timestamp && Number.isFinite(date.getTime());
+            const time = element("time", validTime ? clockFormat.format(date) : "Unknown", "event-time");
+            if (validTime) { time.dateTime = event.timestamp; time.title = formatTime(event.timestamp); }
+            time.append(element("small", validTime ? dayFormat.format(date) : "No time"));
+            const marker = element("span", null, "timeline-marker " + event.severity); marker.setAttribute("aria-hidden", "true");
+            const copy = element("span", null, "event-copy"), detail = element("small", null);
+            detail.append(document.createTextNode(event.provider || event.source.replaceAll("_", " ")), element("span", "/"),
+                document.createTextNode(event.kindLabel), element("span", "/"), document.createTextNode(event.devices[0] || "Device not mapped"));
+            copy.append(element("strong", event.title), detail);
+            if (event.provider) copy.append(element("span", event.summary, "event-explanation"));
+            if (outside.length) copy.append(element("span", "Outside expected networks: " + outside.join(", "), "network-flag"));
+            const relays = event.ips.filter(ip => data.ipDetails?.[ip]?.privateRelay);
+            if (relays.length) copy.append(element("span", window.BifrostReputation.relayLabel(data.ipDetails[relays[0]]) + ": " + relays.join(", "), "private-relay-label"));
+            const reputationMatches = window.BifrostReputation.listed(event.ips, data);
+            if (reputationMatches.length) copy.append(element("span", "Threat-list match (current or stale copy): " + reputationMatches.join(", "), "reputation-flag"));
+            row.append(time, marker, copy, element("span", event.severity, "severity " + event.severity));
+            return row;
+        });
+        eventList.replaceChildren(...rows);
+        eventList.scrollTop = 0;
+    }
+
+    function applyFilters(resetPage = true) {
+        if (resetPage) state.page = 0;
+        if (behaviorPanel) {
+            const scope = signIns.timelineEvents(data.events, { ...state, behaviorIds: null }, start, end);
+            const report = behavior.summarize(scope, data.account, data.events);
+            for (const item of report) {
+                const { button, count } = behaviorButtons.get(item.key);
+                count.textContent = item.ambiguous ? "—" : item.count.toLocaleString();
+                button.setAttribute("aria-label", item.label + (item.ambiguous ? ": ambiguous actor identity." : ": " + item.count + " recorded actions. Filter timeline."));
+                button.setAttribute("aria-pressed", String(state.behavior === item.key));
+                button.disabled = item.count === 0 && state.behavior !== item.key;
+            }
+            state.behaviorIds = report.find(item => item.key === state.behavior)?.eventIds ?? null;
+            const selected = report.find(item => item.key === state.behavior);
+            const filtered = state.kind !== "all" || state.source || state.entity || state.bucket !== null || state.outsideNetworks;
+            setText("behavior-scope", report.some(item => item.ambiguous) ? "Multiple actor identities match this username. Search by full email to attribute behavior; matching timeline evidence remains available." :
+                (data.warnings.length ? "Partial counts. " : "") + (filtered ? "Counts follow timeline filters. " : "Counts cover the selected time range. ") +
+                (selected ? selected.label + ": " + selected.count + " actions / " + selected.recordCount + " evidence records. Select again to clear." : "Select an action to inspect its evidence."));
+        }
+        const page = signIns.timelinePage(data.events, state, start, end), count = page.total;
+        state.page = page.page;
+        renderRows(page.events);
+        setText("visible-count", count);
+        const range = count ? (page.page * 100 + 1) + "–" + (page.page * 100 + page.events.length) : "0";
+        setText("timeline-status", "Showing " + range + " of " + count + " matching events" + (data.warnings.length || data.graphWarnings?.length ? " / partial results" : ""));
+        document.getElementById("timeline-pagination").hidden = page.pages <= 1;
+        document.getElementById("timeline-previous").disabled = page.page === 0;
+        document.getElementById("timeline-next").disabled = page.page + 1 === page.pages;
+        setText("timeline-page-status", "Page " + (page.page + 1) + " of " + page.pages);
+        document.getElementById("filtered-empty").hidden = count > 0 || data.events.length === 0;
+        const descriptions = [];
+        if (state.kind === "detections") descriptions.push("Detections");
+        if (state.kind === "activity") descriptions.push("Activity / snapshots excluded");
+        if (state.kind === "snapshots") descriptions.push("Device status");
+        if (state.outsideNetworks) descriptions.push("Source IP outside expected networks");
+        if (state.behavior) descriptions.push(behavior.categories.find(category => category.key === state.behavior).label + " by " + data.account);
+        if (state.source) descriptions.push(state.source.replace(/^provider:/, "").replaceAll("_", " "));
+        if (state.entity) descriptions.push(state.entity.value);
+        if (state.bucket !== null) descriptions.push(formatTime(new Date(start + state.bucket * bucketWidth).toISOString()) + " interval");
+        document.getElementById("active-filters").hidden = descriptions.length === 0;
+        setText("filter-description", descriptions.join(" / "));
+        document.querySelectorAll("[data-kind]").forEach(button => {
+            button.classList.toggle("active", button.dataset.kind === state.kind);
+            button.setAttribute("aria-pressed", button.dataset.kind === state.kind);
+        });
+        document.querySelectorAll(".entity-node").forEach(node => {
+            const selected = state.entity?.type === node.dataset.type && state.entity?.value === node.dataset.value;
+            node.classList.toggle("active", selected);
+            node.setAttribute("aria-pressed", selected);
+        });
+        document.querySelectorAll(".chart-bar").forEach(bar => {
+            bar.classList.toggle("active", Number(bar.dataset.bucket) === state.bucket);
+            bar.setAttribute("aria-pressed", Number(bar.dataset.bucket) === state.bucket);
+        });
+        selectEvent(page.events.find(event => event.id === state.selected) || page.events[0]);
+    }
+
+    eventList.addEventListener("click", event => {
+        const row = event.target.closest(".event-row");
+        if (row) selectEvent(byId.get(row.dataset.eventId), true);
+    });
+    document.getElementById("timeline-previous").addEventListener("click", () => { state.page--; applyFilters(false); });
+    document.getElementById("timeline-next").addEventListener("click", () => { state.page++; applyFilters(false); });
+    document.querySelectorAll("[data-kind]").forEach(button => button.addEventListener("click", () => {
+        state.kind = button.dataset.kind;
+        if (state.kind === "snapshots") state.bucket = null;
+        applyFilters();
+    }));
+    document.getElementById("source-filter").addEventListener("change", event => { state.source = event.target.value; applyFilters(); });
+    document.getElementById("evidence-source").addEventListener("change", event => selectEvent(byId.get(state.selected), false, event.target.value));
+    document.getElementById("outside-networks-filter").addEventListener("change", event => { state.outsideNetworks = event.target.checked; applyFilters(); });
+    function clearFilters() {
+        Object.assign(state, { kind: "all", source: "", entity: null, bucket: null, outsideNetworks: false, behavior: "", behaviorIds: null });
+        document.getElementById("outside-networks-filter").checked = false;
+        document.getElementById("source-filter").value = "";
+        applyFilters();
+    }
+    document.getElementById("clear-filters").addEventListener("click", clearFilters);
+    document.getElementById("subject-node")?.addEventListener("click", clearFilters);
+    document.querySelectorAll("[data-detail-tab]").forEach(button => button.addEventListener("click", () => {
+        const raw = button.dataset.detailTab === "raw";
+        state.detailTab = raw ? "raw" : "evidence";
+        saveNavigation();
+        document.getElementById("detail-raw").hidden = !raw;
+        document.getElementById("detail-evidence").hidden = raw;
+        document.querySelectorAll("[data-detail-tab]").forEach(tab => {
+            tab.classList.toggle("active", tab === button);
+            tab.setAttribute("aria-pressed", tab === button);
+        });
+    }));
+    document.getElementById("copy-record").addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(document.getElementById("raw-json").textContent);
+            setText("copy-status", "JSON copied.");
+        } catch { setText("copy-status", "Select the JSON and copy it manually; clipboard access is unavailable."); }
+    });
+
+    function entityButton(value, type, count) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "entity-node " + (type === "devices" ? "device-node" : "ip-node");
+        button.dataset.type = type;
+        button.dataset.value = value;
+        button.textContent = value;
+        button.setAttribute("aria-pressed", "false");
+        button.setAttribute("aria-label", value + ", " + count + " matching records. Filter timeline.");
+        const label = document.createElement("small");
+        label.textContent = count + (count === 1 ? " record" : " records");
+        button.append(label);
+        const info = type === "ips" ? data.ipDetails?.[value] : null;
+        if (info?.networkLabel || info?.status === "available" || info?.status === "internal" || info?.status === "private") {
+            const context = document.createElement("small");
+            context.className = "ip-context-label";
+            context.textContent = info.networkLabel || (info.status === "available" ? [info.countryCode || info.country, info.network || info.asn].filter(Boolean).join(" / ") : info.message);
+            if (info.matchedCidr) context.title = info.matchedCidr + " (" + (info.isInternalNetwork ? "Internal" : "External") + ")";
+            button.append(context);
+            button.setAttribute("aria-label", value + ", " + context.textContent + ", " + count + " matching records. Filter timeline.");
+        }
+        const relayInfo = data.ipDetails?.[value];
+        if (relayInfo?.privateRelay) {
+            const relay = document.createElement("small");
+            relay.className = "private-relay-label";
+            relay.textContent = window.BifrostReputation.relayLabel(relayInfo);
+            relay.title = relayInfo.privateRelay.cidr;
+            button.insertBefore(relay, label);
+            button.setAttribute("aria-label", button.getAttribute("aria-label") + " " + relay.textContent + ".");
+        }
+        if (window.BifrostReputation.listed([value], data).length) {
+            const matches = data.ipReputations[value].matches;
+            const warning = document.createElement("small");
+            warning.className = "entity-reputation-label";
+            warning.textContent = "Threat-list match" + (matches.some(match => match.stale) ? " (stale copy)" : "");
+            const sources = [...new Set(matches.map(match => match.source + (match.stale ? " (stale copy)" : "")))].join(", ");
+            button.classList.add("ip-reputation-match");
+            button.title = "Matched: " + sources;
+            button.setAttribute("aria-label", button.getAttribute("aria-label") + " " + warning.textContent + ": " + sources + ".");
+            button.append(warning);
+        }
+        button.addEventListener("click", () => {
+            state.entity = state.entity?.value === value && state.entity?.type === type ? null : { value, type };
+            applyFilters();
+        });
+        return button;
+    }
+    function drawConnections() {
+        const graph = document.getElementById("relationship-graph");
+        if (!graph) return;
+        const canvas = graph.querySelector("svg");
+        const frame = graph.getBoundingClientRect();
+        const center = graph.querySelector(".subject-glyph").getBoundingClientRect();
+        canvas.replaceChildren();
+        canvas.setAttribute("viewBox", "0 0 " + frame.width + " " + frame.height);
+        graph.querySelectorAll(".entity-node").forEach(node => {
+            const bounds = node.getBoundingClientRect();
+            const left = node.dataset.type === "devices";
+            const x1 = left ? bounds.right - frame.left : center.right - frame.left;
+            const x2 = left ? center.left - frame.left : bounds.left - frame.left;
+            const y1 = left ? bounds.top + bounds.height / 2 - frame.top : center.top + center.height / 2 - frame.top;
+            const y2 = left ? center.top + center.height / 2 - frame.top : bounds.top + bounds.height / 2 - frame.top;
+            const middle = (x1 + x2) / 2;
+            canvas.append(svg("path", { d: "M" + x1 + "," + y1 + " C" + middle + "," + y1 + " " + middle + "," + y2 + " " + x2 + "," + y2,
+                class: (node.classList.contains("related") ? "selected " : "") + (node.classList.contains("ip-reputation-match") ? "reputation-link" : "") }));
+        });
+    }
+    function drawVisualizations() {
+        document.querySelector(".visualizations").hidden = !data.events.length;
+        document.getElementById("reputation-graph-legend").hidden = !window.BifrostReputation.listed(Object.keys(data.ipReputations || {}), data).length;
+        document.getElementById("more-entities").hidden = true;
+        document.getElementById("entity-list").replaceChildren();
+        [["devices", "device-nodes"], ["ips", "ip-nodes"]].forEach(([type, target]) => {
+            const counts = new Map();
+            for (const event of data.events) for (const value of event[type]) {
+                const key = value.toLowerCase(), existing = counts.get(key);
+                counts.set(key, { value, count: (existing?.count ?? 0) + 1 });
+            }
+            const entities = [...counts.values()].sort((a, b) => b.count - a.count);
+            const column = document.getElementById(target);
+            column.replaceChildren();
+            if (!entities.length) { const note = document.createElement("span"); note.className = "muted"; note.textContent = "No mapped " + (type === "ips" ? "IP addresses" : "devices"); column.append(note); }
+            entities.slice(0, 4).forEach(entity => column.append(entityButton(entity.value, type, entity.count)));
+            if (entities.length > 4) {
+                document.getElementById("more-entities").hidden = false;
+                entities.forEach(entity => document.getElementById("entity-list").append(entityButton(entity.value, type, entity.count)));
+            }
+        });
+        const chart = document.getElementById("activity-chart");
+        if (!chart) { drawConnections(); return; }
+        chart.replaceChildren();
+        const buckets = Array.from({ length: 12 }, () => ({ total: 0, detections: 0 }));
+        data.events.forEach(event => { const index = bucketOf(event); if (!event.isSnapshot && index >= 0) { buckets[index].total++; if (event.isDetection) buckets[index].detections++; } });
+        const max = Math.max(1, ...buckets.map(bucket => bucket.total));
+        [0, 0.5, 1].forEach(ratio => {
+            const y = 130 - 110 * ratio;
+            chart.append(svg("line", { x1: 25, y1: y, x2: 397, y2: y, class: "chart-grid" }));
+            const label = svg("text", { x: 5, y: y + 3, class: "chart-label" }); label.textContent = (max * ratio).toFixed(max % 2 && ratio === .5 ? 1 : 0); chart.append(label);
+        });
+        buckets.forEach((bucket, index) => {
+            const height = bucket.total / max * 110, detections = bucket.detections / max * 110;
+            const label = formatTime(new Date(start + index * bucketWidth).toISOString()) + ": " + bucket.total + " events, " + bucket.detections + " detections";
+            const group = svg("g", { class: "chart-bar", tabindex: "0", role: "button", "aria-label": label, "aria-pressed": "false", "data-bucket": index });
+            const title = svg("title"); title.textContent = label; group.append(title);
+            group.append(svg("rect", { x: 30 + index * 30.5, y: 130 - height, width: 17, height, rx: 2, class: "chart-base" }));
+            group.append(svg("rect", { x: 30 + index * 30.5, y: 130 - height, width: 17, height: detections, rx: 2, class: "chart-detection" }));
+            group.append(svg("rect", { x: 26 + index * 30.5, y: 10, width: 25, height: 126, rx: 3, class: "chart-hit" }));
+            const activate = () => {
+                state.bucket = state.bucket === index ? null : index;
+                if (state.bucket !== null && state.kind === "snapshots") state.kind = "activity";
+                applyFilters();
+            };
+            group.addEventListener("click", activate);
+            group.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } });
+            chart.append(group);
+        });
+        drawConnections();
+    }
+
+    if (data.events.length) drawVisualizations();
+    new ResizeObserver(drawConnections).observe(document.getElementById("relationship-graph"));
+    document.getElementById("more-entities").open = state.expanded;
+    document.getElementById("more-entities").addEventListener("toggle", event => { state.expanded = event.target.open; saveNavigation(); });
+    applyFilters(false);
+    document.querySelector('[data-detail-tab="' + state.detailTab + '"]').click();
+    if (savedInvestigation && restored.scroll) requestAnimationFrame(() => window.scrollTo({ top: restored.scroll, behavior: "instant" }));
+})();

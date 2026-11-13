@@ -1,0 +1,113 @@
+@page
+@model IndexModel
+@{ ViewData["Title"] = Model.Type.Label; ViewData["InvestigationKind"] = Model.Type.Kind; ViewData["MainClass"] = "investigation-page"; }
+<div class="investigation-toolbar">
+<header class="investigation-heading">
+<h1>@Model.Type.Label</h1>
+<div class="connection-state"><span class="status-dot @(Model.IsDemo ? "demo" : "")"></span>@(Model.IsDemo ? "Demo environment" : "Adlumin configured")</div>
+</header>
+<form method="post" asp-route-kind="@Model.Type.Slug" class="search-form" id="investigation-search">
+<input type="hidden" asp-for="Query.Kind" />
+<div class="search-account"><label asp-for="Query.Account">@Model.Type.InputLabel</label><div class="input-wrap"><span aria-hidden="true">⌕</span><input asp-for="Query.Account" autocomplete="off" spellcheck="false" placeholder="@Model.Type.Placeholder" required maxlength="254" /></div></div>
+<div class="search-period"><label for="investigation-hours">Time range</label><select asp-for="Query.Hours" id="investigation-hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
+<button class="primary-button" type="submit"><span aria-hidden="true">⌕</span> Investigate</button>
+<partial name="_CustomTimeRange" model="@(new Bifrost.Models.TimeRangeFields("investigation", Model.Query.Start, Model.Query.End))" />
+<div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+</form>
+</div>
+@if (Model.CacheNotice is { } cacheNotice) { <p class="notice" role="status">@cacheNotice</p> }
+@if (Model.Saved is { } saved)
+{
+<div class="investigation-cache-bar"><span>Saved evidence loaded <time data-cache-time datetime="@saved.LoadedAt.ToString("O")">@saved.LoadedAt.ToString("u")</time>. Available until <time data-cache-time datetime="@saved.ExpiresAt.ToString("O")">@saved.ExpiresAt.ToString("u")</time>.</span><button type="submit" form="investigation-search" class="secondary-button">Refresh evidence</button></div>
+<input type="hidden" id="investigation-cache-id" value="@saved.Id" data-expires="@saved.ExpiresAt.ToString("O")" />
+}
+@if (Model.IsDemo)
+{
+<div class="notice demo-notice"><strong>Demo data</strong><span>Fictional events. Try <b>@Model.Type.Sample</b>. No live systems are connected.</span><a asp-page="/Connections">Connection setup</a></div>
+}
+@if (Model.Result is { } result)
+{
+@if (result.NetworkPolicyWarning is { } networkWarning)
+{
+<div class="notice warning" role="status"><strong>Network checks unavailable</strong><span>@networkWarning</span><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Review networks</a></div>
+}
+@foreach (var warning in result.Warnings)
+{
+<div class="notice warning" role="status"><strong>Incomplete evidence</strong><span>@warning</span></div>
+}
+@foreach (var warning in result.EnrichmentWarnings)
+{
+<div class="notice warning" role="status"><strong>IP enrichment</strong><span>@warning</span></div>
+}
+<section class="subject-strip" aria-label="Investigation summary">
+<div class="subject-identity"><h2>@result.Account</h2><p id="evidence-origin">@(Model.Type.Kind == InvestigationKind.User ? "Text matches" : "Matching evidence") in @(result.IsDemo ? "sample records" : "Adlumin records")</p><p id="investigation-reputation-summary" class="reputation-summary"></p></div>
+<dl class="evidence-counts"><div><dt>Events</dt><dd id="total-records">@result.Events.Count</dd></div><div><dt>Detections</dt><dd class="amber" id="total-detections">@result.Events.Count(e => e.IsDetection)</dd></div><div><dt>Devices</dt><dd id="total-devices">@result.Events.SelectMany(e => e.Devices).Distinct(StringComparer.OrdinalIgnoreCase).Count()</dd></div><div><dt>IP addresses</dt><dd id="total-ips">@result.Events.SelectMany(e => e.Ips).Distinct(StringComparer.OrdinalIgnoreCase).Count()</dd></div></dl>
+</section>
+@if (Model.Type.Kind == InvestigationKind.IP)
+{
+<section class="panel investigated-reputation" aria-labelledby="investigated-reputation-title"><div class="section-heading"><h2 id="investigated-reputation-title">IP reputation</h2><span>Current intelligence</span></div><div id="investigated-ip-reputation"></div></section>
+}
+<div class="visualizations" hidden="@(result.Events.Count == 0)">
+<section class="relationships panel" aria-labelledby="relationships-title">
+<div class="section-heading"><h2 id="relationships-title">Connected evidence</h2><span>Co-occurrence in matching records</span></div>
+<div id="relationship-graph" class="relationship-graph"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="device-nodes"></div><button type="button" class="subject-node" id="subject-node" aria-label="Show all relationships"><span class="subject-glyph" aria-hidden="true">◇</span><strong>@Model.Type.SubjectLabel</strong><small>@result.Account</small></button><div class="node-column" id="ip-nodes"></div></div>
+<div class="graph-caption"><span><i class="legend-dot device"></i>Device <i class="legend-dot ip"></i>IP address <span id="reputation-graph-legend" hidden><i class="legend-dot reputation"></i>Threat-list match</span></span><span>Select a node to filter events</span></div>
+<details id="more-entities" hidden><summary>All related entities</summary><div id="entity-list"></div></details>
+</section>
+@if (Model.Type.Kind == InvestigationKind.User)
+{
+<section class="behavior panel" aria-labelledby="behavior-title">
+<div class="section-heading"><h2 id="behavior-title">User behavior</h2><span class="@(result.Warnings.Count > 0 ? "warning-text" : "")">@(result.IsDemo ? "Sample evidence" : result.Warnings.Count > 0 ? "Adlumin / partial" : "Adlumin evidence")</span></div>
+<div id="behavior-actions" class="behavior-actions" role="group" aria-label="Filter timeline by user behavior"></div>
+<p id="behavior-scope" class="behavior-scope" role="status"></p>
+<div class="chart-axis"><time datetime="@result.Start.ToString("O")">@result.Start.ToString("MMM dd, HH:mm")</time><time datetime="@result.End.ToString("O")">@result.End.ToString("MMM dd, HH:mm")</time></div>
+<p class="behavior-note">Microsoft 365 and Google Workspace records attributed to this account. Counts describe recorded activity, including failed or pending authentication attempts. Safe Links covers recorded blocks and overrides. Zero means none observed in loaded evidence.</p>
+<noscript><p class="behavior-note">Enable JavaScript to see behavior counts and filter their evidence.</p></noscript>
+</section>
+}
+else
+{
+<section class="activity panel" aria-labelledby="activity-title">
+<div class="section-heading"><h2 id="activity-title">Activity over time</h2><span data-time-zone>UTC</span></div>
+<div class="chart-legend"><span><i class="legend-dot ip"></i>Other activity</span><span><i class="legend-dot detection"></i>Detections</span></div>
+<svg id="activity-chart" viewBox="0 0 400 150" role="group" aria-label="Activity in 12 time intervals. Select a bar to filter the timeline."></svg>
+<div class="chart-axis"><time datetime="@result.Start.ToString("O")">@result.Start.ToString("MMM dd, HH:mm")</time><time datetime="@result.End.ToString("O")">@result.End.ToString("MMM dd, HH:mm")</time></div>
+<p class="chart-note">Select an interval to inspect activity. Device snapshots are excluded.</p>
+</section>
+}
+</div>
+<div class="evidence-workbench">
+<section class="timeline panel" aria-labelledby="timeline-title">
+<div class="section-heading"><h2 id="timeline-title">Investigation timeline <span class="count" id="visible-count">@result.Events.Count</span></h2><span>Newest first / <span data-time-zone>UTC</span></span></div>
+<div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" aria-describedby="outside-networks-help" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a><p id="outside-networks-help">Shows sign-ins and activity with a reported public source IP classified as external or outside your internal ranges. Unknown, private and special-use sources are excluded; destination and inventory IPs are not used.</p></div>
+@if (!result.IsDemo && Model.Type.Kind == InvestigationKind.User && Model.GraphConfigured)
+{
+<div class="sign-in-launch"><button type="button" class="secondary-button" id="open-sign-ins" aria-haspopup="dialog" aria-controls="sign-in-modal" disabled>Recent sign-ins</button><button type="button" class="secondary-button" id="open-safe-links" aria-haspopup="dialog" aria-controls="safe-links-modal" disabled>All Safe Links clicks</button><p>Explore Microsoft sign-ins and click history.</p></div>
+<partial name="_SignInModal" model="Model" />
+<partial name="_SafeLinksModal" model="Model" />
+}
+else if (!result.IsDemo && Model.Type.Kind == InvestigationKind.User)
+{
+<p class="snapshot-note">Microsoft Graph is not connected. You can investigate the available Adlumin evidence for users from any provider.</p>
+}
+<div class="timeline-controls"><div class="segmented" aria-label="Record type"><button type="button" class="active" data-kind="all" aria-pressed="true">All records</button><button type="button" data-kind="activity" aria-pressed="false">Activity</button><button type="button" data-kind="detections" aria-pressed="false">Detections</button>@if (result.Events.Any(e => e.IsSnapshot)) { <button type="button" data-kind="snapshots" aria-pressed="false">Device status</button> }</div><label class="sr-only" for="source-filter">Filter by product or feed</label><select id="source-filter"><option value="">All sources</option>@if (result.Events.Any(e => e.Provider is not null)) { <optgroup label="Products">@foreach (var provider in result.Events.Select(e => e.Provider).Where(p => p is not null).Distinct()) { <option value="provider:@provider">@provider</option> }</optgroup> }<optgroup label="Adlumin feeds">@foreach (var source in result.Events.Select(e => e.Source).Distinct()) { <option value="@source">@source.Replace("_", " ")</option> }</optgroup></select></div>
+@if (result.Events.Count(e => e.IsSnapshot) is var snapshots && snapshots > 0)
+{
+<p class="snapshot-note">@snapshots device status @(snapshots == 1 ? "snapshot" : "snapshots") in these results. Choose Activity to focus on actions and detections.</p>
+}
+<div id="active-filters" class="active-filters" hidden><span id="filter-description"></span><button type="button" class="text-button" id="clear-filters">Clear filters</button></div>
+<partial name="_Timeline" model="result" />
+<div id="filtered-empty" class="empty-state" hidden><h3>No events match these filters</h3><p>Clear the filters to return to the investigation.</p></div>
+<div class="timeline-foot"><span id="timeline-status" role="status">@(result.Warnings.Count > 0 ? "Partial results. Review the notices above." : "Returned evidence shown.")</span><span id="records-scanned">@result.RecordsScanned Adlumin records scanned</span></div>
+</section>
+<partial name="_EventInspector" />
+</div>
+<partial name="_IpInvestigationDialog" model="result" />
+<partial name="_IpReputationModal" />
+<script type="application/json" id="investigation-data">@Html.Raw(Model.ResultJson)</script>
+}
+else
+{
+<section class="empty-state welcome panel"><div class="welcome-mark" aria-hidden="true">◇</div><h2>Start an investigation</h2><p>@Model.Type.Description</p></section>
+}
+<noscript><div class="notice">Enable JavaScript for local times, relationships, filters, and the event inspector. Search and the timeline work without it, with times shown in UTC.</div></noscript>

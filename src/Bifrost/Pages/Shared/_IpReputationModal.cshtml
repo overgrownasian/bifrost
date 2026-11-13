@@ -1,0 +1,11 @@
+@inject Microsoft.Extensions.Options.IOptions<Bifrost.Models.AbuseIpDbOptions> AbuseIpDb
+<dialog id="ip-reputation-modal" class="sign-in-modal reputation-modal" aria-labelledby="ip-reputation-title" aria-describedby="ip-reputation-intro" data-configured="@AbuseIpDb.Value.IsConfigured.ToString().ToLowerInvariant()">
+<header class="sign-in-heading"><div><h2 id="ip-reputation-title">AbuseIPDB details</h2><p id="ip-reputation-intro">Community reports for one IP address.</p></div><button type="button" class="secondary-button" id="close-ip-reputation" autofocus>Close</button></header>
+<div class="sign-in-body">
+<p id="reputation-ip" class="reputation-address"></p>
+<form method="post" asp-page="/IpReputation" id="abuseipdb-query"><input type="hidden" name="Ip" id="abuseipdb-ip" /><button type="submit" class="secondary-button" id="abuseipdb-check">Check AbuseIPDB</button></form>
+<p class="sign-in-status" id="abuseipdb-status" role="status" aria-live="polite"></p>
+<dl id="abuseipdb-fields" class="reputation-fields" hidden></dl>
+<p class="ip-context-note">Only this IP is sent to AbuseIPDB. Checks use your API quota; successful results are cached for 12 hours. Current reputation may differ from reputation at the event's time.</p>
+</div>
+</dialog>

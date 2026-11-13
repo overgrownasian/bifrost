@@ -1,0 +1,61 @@
+name: Deploy IIS
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: Successful CI run ID from a push to main
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bifrost-production
+  cancel-in-progress: false
+jobs:
+  select-build:
+    if: github.ref == 'refs/heads/main' && vars.IIS_DEPLOY_ENABLED == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.select.outputs.commit }}
+    steps:
+      - name: Validate selected CI run
+        id: select
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+        run: |
+          if ($env:CI_RUN_ID -notmatch '^[0-9]+$') { throw 'Enter a numeric CI run ID.' }
+          $run = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPOSITORY/actions/runs/$env:CI_RUN_ID" -Headers @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+          if ($run.conclusion -ne 'success' -or $run.event -ne 'push' -or $run.head_branch -ne 'main' -or $run.path -ne '.github/workflows/ci.yml' -or $run.head_sha -notmatch '^[0-9a-f]{40}$') { throw 'Select a successful CI push build from main.' }
+          "commit=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+  deploy:
+    needs: select-build
+    environment: production
+    runs-on: [self-hosted, Windows, X64, bifrost-iis]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bifrost-iis-${{ needs.select-build.outputs.commit }}
+          path: deployment-package
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci_run_id }}
+      - name: Deploy and verify
+        shell: powershell
+        env:
+          BUILD_COMMIT: ${{ needs.select-build.outputs.commit }}
+          SITE_NAME: ${{ vars.IIS_SITE_NAME }}
+          RELEASES_DIRECTORY: ${{ vars.IIS_RELEASES_DIRECTORY }}
+          DATA_DIRECTORY: ${{ vars.IIS_DATA_DIRECTORY }}
+          HEALTH_URL: ${{ vars.IIS_HEALTH_URL }}
+          DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          .\deploy\Deploy-Iis.ps1 -PackageDirectory deployment-package -ExpectedCommit $env:BUILD_COMMIT -SiteName $env:SITE_NAME -ReleasesDirectory $env:RELEASES_DIRECTORY -DataDirectory $env:DATA_DIRECTORY -HealthUrl $env:HEALTH_URL -DeploymentId $env:DEPLOYMENT_ID

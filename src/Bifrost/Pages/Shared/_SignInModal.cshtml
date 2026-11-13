@@ -1,0 +1,38 @@
+@model Bifrost.Pages.IndexModel
+<dialog id="sign-in-modal" class="sign-in-modal" aria-labelledby="sign-in-title" aria-describedby="sign-in-intro">
+<header class="sign-in-heading"><div><h2 id="sign-in-title">Recent sign-ins</h2><p id="sign-in-intro">Microsoft Graph sign-in patterns for this identity.</p></div><button type="button" class="secondary-button" id="close-sign-ins" autofocus>Close</button></header>
+<div class="sign-in-body">
+<form method="post" asp-page="/SignIns" id="graph-signins" class="sign-in-query" data-timeout-ms="@((Bifrost.Services.GraphSignInService.QueryTimeoutSeconds + 30) * 1000)">
+<div><label for="graph-account">Entra sign-in name (UPN)</label><input id="graph-account" name="Query.Account" value="@Model.GraphAccount" placeholder="name@example.com" required maxlength="254" autocomplete="off" spellcheck="false" /></div>
+<div><label for="graph-hours">Sign-in time range</label><select id="graph-hours" data-hours="@Model.Query.Hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
+<input type="hidden" name="NetworkPolicyVersion" value="@Model.Result!.NetworkPolicyVersion" />
+<button type="submit" class="primary-button">Refresh sign-ins</button>
+<partial name="_CustomTimeRange" model="@(new Bifrost.Models.TimeRangeFields("graph", Model.Result!.Start, Model.Result.End, 31))" />
+</form>
+<p id="graph-status" class="sign-in-status" role="status" aria-live="polite">Enter the full Entra sign-in name to load recent sign-ins.</p>
+<div id="sign-in-results" hidden>
+<div class="sign-in-network-scope">
+<label class="network-toggle"><input type="checkbox" role="switch" id="sign-in-outside" aria-describedby="sign-in-network-help" />Only outside our network</label>
+<a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a>
+<p id="sign-in-network-status" role="status" aria-live="polite"></p>
+<p id="sign-in-network-help">Filters the entire overview using public source IPs and the ranges on Connections. Unknown, private and special-use source IPs are excluded when enabled.</p>
+</div>
+<p id="sign-in-window" class="sign-in-window"></p>
+<dl id="sign-in-counts" class="sign-in-counts" aria-label="Loaded sign-in outcomes"></dl>
+<section class="sign-in-trend" aria-labelledby="sign-in-trend-title">
+<div class="sign-in-section-heading"><h3 id="sign-in-trend-title">Sign-ins over time</h3><span id="sign-in-zone"></span></div>
+<svg id="sign-in-chart" viewBox="0 0 960 160" role="group" aria-label="Sign-ins in 24 time intervals. Select an interval to filter the list."></svg>
+<div id="sign-in-axis" class="sign-in-axis"></div>
+<p class="sign-in-note">Select an interval, application or IP to filter the list. The network switch filters the entire overview.</p>
+</section>
+<div class="sign-in-breakdowns"><section aria-labelledby="sign-in-app-title"><h3 id="sign-in-app-title">Applications</h3><div id="sign-in-apps"></div></section><section aria-labelledby="sign-in-ip-title"><h3 id="sign-in-ip-title">Source IPs</h3><div id="sign-in-ips"></div><p class="sign-in-note">IPinfo provides current network and country context, not a risk verdict.</p></section></div>
+<div class="sign-in-filters"><div><label for="sign-in-outcome">Outcome</label><select id="sign-in-outcome"><option value="">All outcomes</option><option value="succeeded">Succeeded</option><option value="unsuccessful">Unsuccessful</option><option value="pending">Authorization pending</option><option value="unknown">Unknown</option></select></div><button type="button" id="sign-in-clear" class="text-button">Clear filters</button></div>
+<p id="sign-in-filter-description" class="sign-in-note"></p>
+<p id="sign-in-list-count" class="sign-in-list-count" role="status"></p>
+<div class="sign-in-table-wrap"><table class="sign-in-table"><caption class="sr-only">Loaded sign-ins, newest first</caption><thead><tr><th scope="col">Local time / evidence</th><th scope="col">Application / device</th><th scope="col">Outcome</th><th scope="col">Source IP / network</th></tr></thead><tbody id="sign-in-rows"></tbody></table></div>
+<p id="sign-in-empty" class="sign-in-status" hidden>No sign-ins match these filters.</p>
+<button type="button" id="sign-in-more" class="secondary-button" hidden>Show more sign-ins</button>
+<p class="sign-in-note">Matching Microsoft sign-in IDs show both sources once. Adlumin matches use the current investigation's evidence. Graph results stay in this overview.</p>
+</div>
+</div>
+</dialog>

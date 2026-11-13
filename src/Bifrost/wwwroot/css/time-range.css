@@ -1,0 +1,3 @@
+.custom-time-range{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0;padding:12px 0 0;border:0;border-top:1px solid var(--line);min-width:0}
+.custom-time-range[hidden]{display:none}.custom-time-range>div{min-width:0}.custom-time-range input{color-scheme:dark;font-family:inherit;font-size:13px}.custom-time-range select{margin-top:6px;font-size:12px}.custom-time-range p{grid-column:1/-1;color:var(--muted);font-size:11px;line-height:1.6;margin:0;max-width:none}.custom-time-range label{font-size:12px}.custom-time-range select[hidden]{display:none}
+@media(max-width:560px){.custom-time-range{grid-template-columns:minmax(0,1fr)}.custom-time-range input{font-size:14px}}
