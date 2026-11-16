@@ -46,8 +46,8 @@
     dialog.addEventListener("close", () => { request?.abort("closed"); document.body.classList.remove("sign-in-open"); trigger?.focus({ preventScroll: true }); });
     function feedChecks(ip, investigation) {
         const info = investigation.ipReputations?.[ip];
-        if (info?.status === "not-public") return [];
-        return (investigation.reputationFeeds || []).map(feed => {
+        const publicFeeds = info?.publicFeedsApplicable !== false && info?.status !== "not-public";
+        return (investigation.reputationFeeds || []).filter(feed => publicFeeds || feed.id === "bifrost-managed").map(feed => {
             const matches = (info?.matches || []).filter(match => match.source === feed.name);
             const status = feed.status === "Stale" && feed.error ? "Refresh failed" : feed.status;
             let label, tone = "incomplete";
@@ -65,19 +65,19 @@
         const entries = [...new Set(ips)].map(ip => investigation.ipReputations?.[ip]);
         if (investigation.isDemo || !entries.length || entries.every(entry => !entry)) return { label: "Not checked", tone: "muted" };
         if (entries.some(entry => entry?.matches?.length)) return { label: "Matched", tone: "matched" };
-        const publicEntries = entries.filter(entry => entry?.status !== "not-public");
-        if (!publicEntries.length) return { label: "Not applicable", tone: "muted" };
-        if (publicEntries.every(entry => entry?.status === "disabled")) return { label: "Disabled", tone: "muted" };
-        const feeds = investigation.reputationFeeds || [];
-        if (publicEntries.every(entry => ["not-listed", "unknown"].includes(entry?.status)) && feeds.length &&
-            feeds.every(feed => ["Current", "Stale"].includes(feed.status) && !feed.error))
+        const applicable = entries.filter(entry => entry?.status !== "not-public");
+        if (!applicable.length) return { label: "Not applicable", tone: "muted" };
+        if (applicable.every(entry => entry?.status === "disabled")) return { label: "Disabled", tone: "muted" };
+        const checks = [...new Set(ips)].flatMap(ip => feedChecks(ip, investigation));
+        if (applicable.every(entry => ["not-listed", "unknown"].includes(entry?.status)) && checks.length &&
+            checks.every(check => check.tone === "clear"))
             return { label: "Clear", tone: "clear" };
         return { label: "Incomplete", tone: "incomplete" };
     }
     function renderSummary(container, ips, investigation) {
         const result = summary(ips, investigation);
         container.replaceChildren(element("span", "IP Reputation Lists: "), element("strong", result.label, "reputation-" + result.tone));
-        container.title = "Applies to IPs in this evidence. Clear means no matches in the downloaded lists; it is not a safety verdict. Private and special-use IPs are not checked.";
+        container.title = "Applies to IPs in this evidence. Clear means no matches in the checked lists; it is not a safety verdict. Private and special-use IPs are checked only against Bifrost's managed list.";
     }
     function render(container, ip, investigation) {
         const info = investigation.ipReputations?.[ip];
@@ -114,8 +114,9 @@
         for (const match of info?.matches || []) {
             const item = element("div", "", "reputation-match");
             const source = element("a", match.source); source.href = match.sourceUrl; source.target = "_blank"; source.rel = "noopener noreferrer";
-            item.append(source, element("p", match.indicator + ". " + match.description),
-                element("p", "Source published " + date(match.publishedAt) + "; downloaded " + date(match.downloadedAt) + ".", "muted"));
+            item.append(source, element("p", match.indicator + ". " + match.description));
+            if (!(investigation.reputationFeeds || []).some(feed => feed.id === "bifrost-managed" && feed.name === match.source))
+                item.append(element("p", "Source published " + date(match.publishedAt) + "; downloaded " + date(match.downloadedAt) + ".", "muted"));
             disclosure.append(item);
         }
         block.append(checks.length || info?.matches?.length ? disclosure : element("p", label, "reputation-muted"));

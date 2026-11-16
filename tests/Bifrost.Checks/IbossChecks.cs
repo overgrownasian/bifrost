@@ -25,7 +25,7 @@ internal static class IbossChecks
             "iboss hyphenated server action does not pollute act and custom labels retain category and policy context");
         check(item.SourceIps.SequenceEqual(new[] { "205.127.85.203", "10.101.65.157" }) && item.Ips.Contains("104.18.39.21") &&
             item.Devices.SequenceEqual(new[] { "CLIENT-01" }), "iboss client public/private addresses and device stay distinct from destination and proxy hosts");
-        check(!item.IsAuthentication && !item.IsDetection && item.Severity == "informational" && item.Interpretation.Contains("proxy tunnel") &&
+        check(!item.IsAuthentication && !item.IsDetection && item.Severity == "informational" && item.Interpretation == "" &&
             Fact(item, "Bytes sent") == "11537" && Fact(item, "Bytes received") == "2703" && Fact(item, "Request duration (ms)") == "131291",
             "allowed web tunnels remain activity with traffic counters and no invented sign-in or interactive browsing claim");
         check(item.Timestamp == DateTimeOffset.Parse("2026-11-15T20:13:03Z") &&

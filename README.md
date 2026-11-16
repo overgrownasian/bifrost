@@ -1139,6 +1139,13 @@ the school IP resolved to Utah Education Network / AS210. See the official
 
 ## IIS deployment
 
+Investigators can maintain a [managed IP blocklist](docs/ip-blocklist.md) using
+manual entry or the action in an IP investigation. Its public, read-only EDL
+endpoint is `/feeds/blocklist.txt`, containing only addresses. Private notes stay
+inside Bifrost. Investigations check this list alongside the external reputation
+feeds. Production stores the addresses and notes under the permanent data
+directory; they are preserved across application updates.
+
 For an interactive installation, use [Install-Bifrost.ps1](deploy/Install-Bifrost.ps1)
 from an extracted publish bundle in elevated **64-bit Windows PowerShell 5.1** on
 Windows Server 2019 or later. It prompts for hostname/certificate, Entra and

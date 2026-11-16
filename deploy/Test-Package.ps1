@@ -15,7 +15,7 @@ try {
     if ($names -notcontains 'Bifrost.dll' -or $names -notcontains 'web.config' -or $names -notcontains 'appsettings.json') { throw 'Package is missing required IIS application files.' }
     foreach ($name in $names) {
         if ($name.StartsWith('/') -or $name.Contains(':') -or ($name.Split('/') -contains '..') -or
-            $name -match '(^|/)(App_Data|\.git|data-protection-keys)(/|$)|(^|/)\.env($|\.)|(^|/)(secrets|iis.settings|appsettings\.(Local|Production|Development))\.json$|\.(db(-wal|-shm)?|sqlite\d*|pfx|p12|pem|publishsettings)$') {
+            $name -match '(^|/)(App_Data|\.git|data-protection-keys|blocklists)(/|$)|(^|/)(ip-blocklist\.txt|managed-ip-blocklist\.json)$|(^|/)\.env($|\.)|(^|/)(secrets|iis.settings|appsettings\.(Local|Production|Development))\.json$|\.(db(-wal|-shm)?|sqlite\d*|pfx|p12|pem|publishsettings)$') {
             throw 'Package contains an unsafe path, server data, or local configuration.'
         }
     }

@@ -149,6 +149,28 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         assert.match(text(rendered), /Infrastructure classification/); assert.match(text(rendered), /Source published Not reported/);
         assert.equal(app.api.summary(["8.8.8.8"], ten).tone, "matched"); assert.equal(app.requests(), 0);
     });
+    check("managed matches count alongside downloaded sources and use amber match styling", () => {
+        const managedFeed = { id: "bifrost-managed", name: "Bifrost IP blocklist", status: "Current" };
+        const managed = { ...clear, reputationFeeds: [...feeds, managedFeed], ipReputations: { "8.8.8.8": { ...entry, status: "listed",
+            matches: [{ source: managedFeed.name, sourceUrl: "/Blocklist", indicator: "8.8.8.8", description: "Manually listed." }] } } };
+        const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", managed);
+        assert.match(text(rendered), /IP Blocklists: Matched 1\/4/);
+        assert.equal(app.api.feedChecks("8.8.8.8", managed)[3].tone, "matched");
+        assert.equal(app.api.summary(["8.8.8.8"], managed).tone, "matched");
+        assert.equal(app.api.listed(["8.8.8.8"], managed).length, 1);
+        assert.doesNotMatch(text(rendered), /downloaded|Source published/);
+        const privateData = { ...managed, ipReputations: { "10.0.0.1": { ...managed.ipReputations["8.8.8.8"], publicFeedsApplicable: false, canCheckAbuseIpDb: false } } };
+        const privateRendered = app.element("div"); app.api.render(privateRendered, "10.0.0.1", privateData);
+        assert.match(text(privateRendered), /IP Blocklists: Matched 1\/1/);
+        assert.equal(app.api.feedChecks("10.0.0.1", privateData).length, 1);
+        assert.equal(buttons(privateRendered).length, 0);
+        privateData.ipReputations["10.0.0.1"].matches = [];
+        privateData.ipReputations["10.0.0.1"].status = "not-listed";
+        assert.equal(app.api.summary(["10.0.0.1"], privateData).label, "Clear");
+        privateData.reputationFeeds[3].status = "Unavailable";
+        assert.equal(app.api.summary(["10.0.0.1"], privateData).label, "Incomplete");
+        assert.equal(app.requests(), 0);
+    });
     check("rendering local reputation never consumes AbuseIPDB quota", () => { assert.equal(app.requests(), 0); assert.match(text(output), /Cached for 12 hours/); assert.equal(buttons(output).length, 1); });
     buttons(output)[0].handlers.click(); app.respond(available); await settle();
     check("explicit lookup shows cached zero reports and treats provider strings as text", () => {

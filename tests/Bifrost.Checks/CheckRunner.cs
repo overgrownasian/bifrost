@@ -126,6 +126,7 @@ internal static class CheckRunner
         await TimeRangeChecks.Run(Check);
         await GraphSafeLinksChecks.Run(Check);
         await IpInfoChecks.Run(Check);
+        ManagedIpBlocklistChecks.Run(Check);
         await IpReputationChecks.Run(Check);
         InvestigationCacheChecks.Run(Check);
         await AdditionalFeedChecks.Run(Check);
@@ -321,6 +322,7 @@ internal static class CheckRunner
         var csrfValue = System.Text.RegularExpressions.Regex.Match(pageHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
         var csrfCookie = string.Join("; ", allowed.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]));
         await EvidenceLockerChecks.Routes(web, scope.ServiceProvider, cookie, Check);
+        await ManagedIpBlocklistChecks.Routes(web, scope.ServiceProvider, cookie, Check);
         using var invalidReputation = new HttpRequestMessage(HttpMethod.Post, "/IpReputation") { Content = new FormUrlEncodedContent(new Dictionary<string, string> {
             ["__RequestVerificationToken"] = WebUtility.HtmlDecode(csrfValue), ["Ip"] = "https://evil.example/" }) };
         invalidReputation.Headers.Add("Cookie", CookieValue() + "; " + csrfCookie);
@@ -521,6 +523,7 @@ internal static class CheckRunner
             {
                 services.AddSingleton(new AuthenticationNetworks(Path.Combine(NetworkSettingsFolder, "networks.json"), AuthenticationNetworkChecks.Ranges));
                 services.AddSingleton(new EvidenceLocker(Path.Combine(NetworkSettingsFolder, "locker"), TimeProvider.System));
+                services.AddSingleton(new ManagedIpBlocklist(Path.Combine(NetworkSettingsFolder, "blocklists")));
                 services.AddHttpClient("GraphIdentity").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSignIns").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSafeLinks").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());

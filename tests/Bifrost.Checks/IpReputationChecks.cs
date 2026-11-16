@@ -23,6 +23,12 @@ internal static class IpReputationChecks
         await service.RefreshAsync(true, default);
         var original = Result("8.8.8.8", "8.8.8.255", "8.8.9.0", "::ffff:8.8.8.8", "2001:4860:4860::8888", "10.0.0.1", "205.127.85.8");
         var enriched = service.Enrich(original, networks.Current);
+        var managed = new ManagedIpBlocklist(Path.Combine(directory, "managed"));
+        managed.Add("8.8.8.8", "Private investigation note");
+        var combined = new IpReputationService(stub, Options.Create(LegacyOptions()), directory, managed).Enrich(original, networks.Current);
+        check(combined.IpReputations["8.8.8.8"].Matches.Count == 3 && combined.ReputationFeeds.Count == 4 &&
+            combined.IpReputations["8.8.8.8"].Matches.Any(match => match.Source == "Bifrost IP blocklist") &&
+            !JsonSerializer.Serialize(combined).Contains("Private investigation note"), "managed reputation participates alongside all external matches without leaking private notes");
         check(service.Feeds.Where(feed => feed.Status != "Disabled").All(feed => feed.Status == "Current") && stub.Count == 3 &&
             service.Feeds.First().Attribution == "(c) The Spamhaus Project" && service.Feeds.First().Entries == 1,
             "validated lists allow duplicate source rows and special-use entries while deduplicating indicators and retaining dates and attribution");

@@ -151,7 +151,9 @@
         setText("detail-time", formatTime(event.timestamp));
         setText("detail-account", event.account || "Not mapped");
         setText("detail-account-label", event.accountLabel);
-        setText("detail-interpretation", event.interpretation);
+        const interpretation = event.provider === "iboss" ? "" : event.interpretation;
+        setText("detail-interpretation", interpretation);
+        document.getElementById("detail-interpretation").hidden = !interpretation;
         setText("detail-devices", event.devices.join("\n") || "Not mapped");
         renderIps(document.getElementById("detail-ips"), event.ips.join("\n") || "Not mapped");
         const ipContext = document.getElementById("detail-ip-context");

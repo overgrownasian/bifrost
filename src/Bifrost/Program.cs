@@ -29,6 +29,10 @@ if (builder.Environment.IsDevelopment())
 var access = AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
 var storage = ServerStorage.FromConfiguration(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton(new ManagedIpBlocklist(Path.Combine(
+    builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,
+    "blocklists")));
 builder.Services.AddSingleton(services => new EvidenceLocker(Path.Combine(
     builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,
@@ -167,7 +171,7 @@ builder.Services.AddHttpClient("ReputationFeeds", client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Bifrost/1.0");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate }).RemoveAllLoggers();
 builder.Services.AddSingleton(services => new IpReputationService(services.GetRequiredService<IHttpClientFactory>(),
-    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IpReputationOptions>>(), Path.Combine(storage.Directory, "reputation")));
+    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IpReputationOptions>>(), Path.Combine(storage.Directory, "reputation"), services.GetRequiredService<ManagedIpBlocklist>()));
 builder.Services.AddHostedService<ReputationRefreshWorker>();
 builder.Services.AddOptions<AbuseIpDbOptions>().BindConfiguration("AbuseIpDb")
     .Validate(options => options.IsValid(), "AbuseIPDB settings are invalid. See README.").ValidateOnStart();
@@ -224,6 +228,7 @@ app.MapGet("/healthz", () => Results.Json(new {
     version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion
 })).AllowAnonymous();
 app.MapRazorPages();
+app.MapGet(ManagedIpBlocklist.FeedPath, ManagedIpBlocklist.Feed).AllowAnonymous();
 app.Run();
 
 public partial class Program;

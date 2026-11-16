@@ -8,8 +8,19 @@ namespace Bifrost.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class IndexModel(InvestigationService investigations, GraphConnection graph, InvestigationCache cache,
-    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay) : PageModel
+    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, ManagedIpBlocklist blocklist, AccessMode access) : PageModel
 {
+    [TempData] public string? BlocklistMessage { get; set; }
+    public bool CanBlockIp => !access.LocalDemo && Result is { IsDemo: false } && Type.Kind == InvestigationKind.IP;
+    public bool? IpOnBlocklist
+    {
+        get
+        {
+            if (!CanBlockIp) return null;
+            try { return blocklist.Read().Addresses.Contains(ManagedIpBlocklist.CanonicalIp(Result!.Account)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException) { return null; }
+        }
+    }
     [BindProperty] public InvestigationQuery Query { get; set; } = new();
     [BindProperty(SupportsGet = true)] public string Kind { get; set; } = "user";
     [BindProperty(SupportsGet = true)] public string? Investigation { get; set; }

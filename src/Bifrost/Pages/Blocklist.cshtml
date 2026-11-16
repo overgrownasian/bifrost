@@ -1,0 +1,67 @@
+@page
+@model BlocklistModel
+@using Bifrost.Services
+@{ ViewData["Title"] = "IP blocklist"; }
+<header class="blocklist-heading"><div><h1>IP blocklist</h1><p>Addresses you choose to publish to your firewall.</p></div><span class="blocklist-count">@(Model.List?.Addresses.Count.ToString("N0") ?? "—") addresses</span></header>
+@if (Model.BlocklistMessage is { } message) { <div class="notice" role="status">@message</div> }
+@if (!Model.CanEdit)
+{
+<div class="notice" role="status">Blocklist editing and publishing are unavailable in the local demo.</div>
+}
+else
+{
+@if (Model.Error is { } error) { <div class="notice warning" role="alert">@error</div> }
+<div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+<div class="blocklist-grid">
+<section class="panel blocklist-addresses" aria-labelledby="blocklist-add-title">
+<div class="section-heading"><h2 id="blocklist-add-title">Add IP addresses</h2></div>
+<form method="post" asp-page-handler="Add" class="blocklist-add">
+<input type="hidden" asp-for="ReturnUrl" />
+<label asp-for="Entries">One IPv4 or IPv6 address per line</label>
+<textarea asp-for="Entries" rows="3" maxlength="32768" required spellcheck="false" placeholder="203.0.113.42&#10;2001:db8::42" aria-describedby="blocklist-add-help"></textarea>
+<p id="blocklist-add-help">Duplicates are combined. Changes are published immediately; your firewall retrieves them on its EDL schedule.</p>
+<label asp-for="Note">Private note (optional)</label>
+<textarea asp-for="Note" rows="2" maxlength="1000" aria-describedby="blocklist-note-help"></textarea>
+<p id="blocklist-note-help">For newly added addresses. Visible inside Bifrost only; never published to the feed.</p>
+<div class="blocklist-actions"><button class="primary-button" type="submit" disabled="@(Model.List is null)">Add to blocklist</button>@if (Model.BackUrl is { } back) { <a href="@back">Return to investigation</a> }</div>
+</form>
+<div class="blocklist-list-heading"><h2>Listed addresses</h2><a asp-page-handler="Download">Download .txt</a></div>
+<form method="get" class="blocklist-search"><label asp-for="Search">Find an address</label><div><input asp-for="Search" maxlength="64" type="search" placeholder="Filter this list" /><button class="secondary-button" type="submit">Filter</button></div></form>
+@if (Model.List is not null && Model.Matches.Count == 0)
+{
+<p class="blocklist-empty">@(Model.List.Addresses.Count == 0 ? "No addresses added. Add an IP above or from an IP investigation." : "No addresses match this filter.")</p>
+}
+@if (Model.VisibleEntries.Any())
+{
+<ul class="blocklist-rows">
+@foreach (var entry in Model.VisibleEntries)
+{
+var ip = entry.Address;
+<li><div class="blocklist-entry"><span class="blocklist-ip">@ip</span>
+@if (entry.Note.Length > 0) { <p class="blocklist-note">@entry.Note</p> }
+<details class="blocklist-note-editor"><summary>@(entry.Note.Length > 0 ? "Edit private note" : "Add private note")</summary>
+<form method="post" asp-page-handler="Note">
+<input type="hidden" name="Address" value="@ip" /><input type="hidden" name="Version" value="@Model.List!.Version" /><input type="hidden" name="Search" value="@Model.Search" /><input type="hidden" name="ListPage" value="@Model.ListPage" />
+<label for="note-@ip">Private note for @ip</label><textarea id="note-@ip" name="Note" rows="2" maxlength="1000">@entry.Note</textarea><button class="secondary-button" type="submit">Save note</button>
+</form></details></div>
+<details class="blocklist-remove"><summary>Remove</summary><form method="post" asp-page-handler="Remove"><input type="hidden" name="Address" value="@ip" /><input type="hidden" name="Version" value="@Model.List!.Version" /><input type="hidden" name="Search" value="@Model.Search" /><input type="hidden" name="ListPage" value="@Model.ListPage" /><p>Remove @ip from the published list?</p>@if (Model.List.Addresses.Count == 1) { <p class="warning-text">Palo Alto may retain its last copy when the feed is empty. Verify or clear the firewall's EDL entries after removal.</p> }<button class="secondary-button" type="submit">Confirm removal</button></form></details></li>
+}
+</ul>
+}
+@if (Model.PageCount > 1)
+{
+<nav class="blocklist-pagination" aria-label="Blocklist pages">@if (Model.ListPage > 1) { <a asp-route-Search="@Model.Search" asp-route-ListPage="@(Model.ListPage - 1)">Previous</a> }<span>Page @Model.ListPage of @Model.PageCount</span>@if (Model.ListPage < Model.PageCount) { <a asp-route-Search="@Model.Search" asp-route-ListPage="@(Model.ListPage + 1)">Next</a> }</nav>
+}
+</section>
+<aside class="panel blocklist-feed" aria-labelledby="blocklist-feed-title">
+<div class="section-heading"><h2 id="blocklist-feed-title">Palo Alto EDL</h2><span>Public feed</span></div>
+<div class="blocklist-feed-body"><label for="blocklist-feed-url">Source URL</label><input id="blocklist-feed-url" value="@Model.FeedUrl" readonly spellcheck="false" /><a href="@ManagedIpBlocklist.FeedPath" target="_blank" rel="noopener">Open text feed</a>
+<dl><dt>Type</dt><dd>IP List</dd><dt>Client authentication</dt><dd>None</dd><dt>Format</dt><dd>One address per line</dd></dl>
+<p>Add this URL under Objects → External Dynamic Lists, then reference the list in your block rule. Use a certificate profile that trusts Bifrost's HTTPS certificate.</p>
+<p>Anyone who can reach this URL can read the list. Editing requires investigator access.</p>
+@if (Model.List?.Addresses.Count == 0) { <p class="warning-text">The feed is empty. Palo Alto may retain a previously downloaded list; verify its EDL entries before relying on an empty feed to clear blocks.</p> }
+<p>Check the firewall's List Entries after each refresh. Publishing an address here does not confirm that the firewall has blocked it.</p>
+</div>
+</aside>
+</div>
+}

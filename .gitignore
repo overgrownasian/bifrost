@@ -11,6 +11,9 @@ artifacts/
 **/secrets.json
 TestResults/
 **/App_Data/
+**/blocklists/
+**/ip-blocklist.txt
+**/managed-ip-blocklist.json
 **/appsettings.Production.json
 **/iis.settings.json
 **/data-protection-keys/

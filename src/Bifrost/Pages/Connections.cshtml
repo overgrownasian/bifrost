@@ -52,7 +52,10 @@
 {
 var feedStatus = feed.Status is "Current" or "Stale" ? feed.Error is null ? "Available" : "Refresh failed" : feed.Status;
 <section class="reputation-feed"><div><h3><a href="@feed.SourceUrl" target="_blank" rel="noopener noreferrer">@feed.Name</a></h3><span class="tag @(feedStatus is "Unavailable" or "Refresh failed" ? "warning-text" : "")">@feedStatus</span> <span>@feed.Entries.ToString("N0") indicators</span></div>
-<p>@feed.Description</p><dl><dt>Source published</dt><dd>@if (feed.PublishedAt is { } published) { <time data-reputation-time datetime="@published.ToString("O")">@published.ToString("u")</time> } else { <span>Unavailable</span> }</dd><dt>Downloaded</dt><dd>@if (feed.DownloadedAt is { } downloaded) { <time data-reputation-time datetime="@downloaded.ToString("O")">@downloaded.ToString("u")</time> } else { <span>Not downloaded</span> }</dd></dl>
+<p>@feed.Description</p>
+@if (feed.Id != "bifrost-managed") {
+<dl><dt>Source published</dt><dd>@if (feed.PublishedAt is { } published) { <time data-reputation-time datetime="@published.ToString("O")">@published.ToString("u")</time> } else { <span>Unavailable</span> }</dd><dt>Downloaded</dt><dd>@if (feed.DownloadedAt is { } downloaded) { <time data-reputation-time datetime="@downloaded.ToString("O")">@downloaded.ToString("u")</time> } else { <span>Not downloaded</span> }</dd></dl>
+}
 @if (feed.Error is { } feedError) { <p class="warning-text">@feedError</p> }
 @if (feed.Attribution is { } credit) { <p class="muted">@credit</p> }
 </section>

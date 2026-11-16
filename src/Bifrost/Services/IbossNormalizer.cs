@@ -105,9 +105,7 @@ public static class IbossNormalizer
             SourceIps = new[] { publicIp, clientIp, privateIp }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             Ips = item.Ips.Concat(new[] { publicIp, clientIp, privateIp, destinationIp }.OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             Devices = device is null ? [] : [device],
-            Interpretation = "iboss attributed this web request to the reported user and device. It can be background application traffic. " +
-                (method == "CONNECT" ? "CONNECT describes a proxy tunnel request; it does not establish which pages were viewed or what content was submitted. " : "") +
-                "An allowed request or HTTP success is not a safety verdict or proof of a person’s interaction."
+            Interpretation = ""
         };
     }
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) || value.Trim() == "-" ? null : value.Trim();

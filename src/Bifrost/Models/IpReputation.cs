@@ -25,7 +25,8 @@ public sealed record ReputationFeed(string Id, string Name, string Url, string S
 public sealed record ReputationMatch(string Source, string SourceUrl, string Indicator, string Description,
     DateTimeOffset? PublishedAt, DateTimeOffset DownloadedAt, bool Stale);
 public sealed record IpReputation(string Ip, string Status, string Message, IReadOnlyList<ReputationMatch> Matches,
-    DateTimeOffset CheckedAt, bool CanCheckAbuseIpDb, string? NetworkLabel = null, string? MatchedCidr = null, bool? IsInternalNetwork = null);
+    DateTimeOffset CheckedAt, bool CanCheckAbuseIpDb, string? NetworkLabel = null, string? MatchedCidr = null, bool? IsInternalNetwork = null,
+    bool PublicFeedsApplicable = true);
 public sealed record AbuseIpDbResult(string Ip, string Status, string Message, DateTimeOffset? CheckedAt = null,
     int? ConfidenceScore = null, int? TotalReports = null, int? DistinctReporters = null,
     DateTimeOffset? LastReportedAt = null, string? CountryCode = null, string? UsageType = null,

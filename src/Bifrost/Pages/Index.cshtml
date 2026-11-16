@@ -64,7 +64,21 @@ else
 </section>
 @if (Model.Type.Kind == InvestigationKind.IP)
 {
-<section class="panel investigated-reputation" aria-labelledby="investigated-reputation-title"><div class="section-heading"><h2 id="investigated-reputation-title">IP reputation</h2><span>Current intelligence</span></div><div id="investigated-ip-reputation"></div></section>
+<section class="panel investigated-reputation" aria-labelledby="investigated-reputation-title"><div class="section-heading"><h2 id="investigated-reputation-title">IP reputation</h2><span>Current intelligence</span></div>
+@if (Model.BlocklistMessage is { } blocklistMessage) { <p class="notice" role="status">@blocklistMessage</p> }
+@if (Model.CanBlockIp)
+{
+<div class="blocklist-ip-action">
+@if (Model.IpOnBlocklist == true) { <span class="blocklist-member">On your IP blocklist</span> }
+else if (Model.IpOnBlocklist == false)
+{
+<details><summary class="secondary-button">Add to blocklist</summary><form method="post" asp-page="/Blocklist" asp-page-handler="Add"><input type="hidden" name="Entries" value="@result.Account" /><input type="hidden" name="ReturnUrl" value="@(Model.Saved is null ? "" : Url.Page("/Index", new { kind = "ip", investigation = Model.Saved.Id }))" /><p>Add <strong>@result.Account</strong> to the public blocklist? Your firewall applies it on its next successful EDL refresh.</p><label for="blocklist-investigation-note">Private note (optional, stays inside Bifrost)</label><textarea id="blocklist-investigation-note" name="Note" rows="2" maxlength="1000"></textarea><button type="submit" class="primary-button">Confirm add to blocklist</button></form></details>
+}
+else { <span class="warning-text">Blocklist unavailable</span> }
+<a asp-page="/Blocklist">Manage IP blocklist</a>
+</div>
+}
+<div id="investigated-ip-reputation"></div></section>
 }
 <div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" aria-describedby="outside-networks-help" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a><p id="outside-networks-help">Shows sign-ins and activity with a reported public source IP classified as external or outside your internal ranges. Unknown, private and special-use sources are excluded; destination and inventory IPs are not used.</p></div>
 <div class="visualizations @(Model.Type.Kind == InvestigationKind.Email ? "email-visualizations" : "")" hidden="@(result.Events.Count == 0)">

@@ -28,7 +28,7 @@ Check $true 'a clean IIS package passes identity, checksum and content checks'
 Throws { & $testPackage -PackageDirectory $package -ExpectedCommit ('0' * 40) } 'a package cannot be substituted for a different commit'
 Add-Content -LiteralPath (Join-Path $package 'bifrost.zip') -Value 'corruption'
 Throws { & $testPackage -PackageDirectory $package -ExpectedCommit $commit } 'a corrupted package fails verification'
-foreach ($file in '.env','appsettings.Production.json','evidence.db','certificate.pfx','iis.settings.json') {
+foreach ($file in '.env','appsettings.Production.json','evidence.db','certificate.pfx','iis.settings.json','ip-blocklist.txt','managed-ip-blocklist.json') {
     Set-Content -LiteralPath (Join-Path $source $file) -Value 'fixture'
     Build-Package
     Throws { & $testPackage -PackageDirectory $package -ExpectedCommit $commit } "server file $file cannot be deployed from an artifact"

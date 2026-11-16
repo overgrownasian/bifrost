@@ -43,12 +43,13 @@ public sealed class IpReputationService
     private readonly IHttpClientFactory clients;
     private readonly IpReputationOptions options;
     private readonly string directory;
+    private readonly ManagedIpBlocklist? managed;
     private readonly SemaphoreSlim refreshLock = new(1, 1);
     private State[] current;
 
-    public IpReputationService(IHttpClientFactory clients, IOptions<IpReputationOptions> options, string directory)
+    public IpReputationService(IHttpClientFactory clients, IOptions<IpReputationOptions> options, string directory, ManagedIpBlocklist? managed = null)
     {
-        this.clients = clients; this.options = options.Value; this.directory = directory;
+        this.clients = clients; this.options = options.Value; this.directory = directory; this.managed = managed;
         current = Catalog.Select(feed => {
             if (!Enabled(feed)) return new State(feed);
             try
@@ -70,7 +71,20 @@ public sealed class IpReputationService
         Format.TweetFeed => options.TweetFeed, _ => false });
     private static bool Stale(State state, DateTimeOffset now) => state.Snapshot is not { } snapshot ||
         now - snapshot.PublishedAt > state.Feed.MaxAge || now - snapshot.Download.DownloadedAt > state.Feed.MaxAge;
-    public IReadOnlyList<ReputationFeed> Feeds => Volatile.Read(ref current).Select(state => Describe(state, DateTimeOffset.UtcNow)).ToArray();
+    public IReadOnlyList<ReputationFeed> Feeds => Volatile.Read(ref current).Select(state => Describe(state, DateTimeOffset.UtcNow))
+        .Concat(ManagedSnapshot().Feed is { } feed ? [feed] : []).ToArray();
+    private (ReputationFeed? Feed, HashSet<string> Addresses) ManagedSnapshot()
+    {
+        if (managed is null) return (null, []);
+        var addresses = new HashSet<string>(StringComparer.Ordinal);
+        string? error = null;
+        try { addresses.UnionWith(managed.Read().Addresses); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        { error = "The managed blocklist could not be read. Check its server storage and permissions."; }
+        return (new("bifrost-managed", "Bifrost IP blocklist", ManagedIpBlocklist.FeedPath, "/Blocklist",
+            "Addresses manually listed by Bifrost investigators.", error is null ? "Current" : "Unavailable", addresses.Count,
+            null, null, null, null, error), addresses);
+    }
     private ReputationFeed Describe(State state, DateTimeOffset now) => new(state.Feed.Id, state.Feed.Name, state.Feed.Url, state.Feed.SourceUrl,
         state.Feed.Description, !Enabled(state.Feed) ? "Disabled" : state.Snapshot is null ? "Unavailable" : Stale(state, now) ? "Stale" : state.Error is not null ? "Refresh failed" : "Current",
         state.Snapshot?.Count ?? 0, state.Snapshot?.PublishedAt, state.Snapshot?.Download.DownloadedAt, state.AttemptedAt, state.Snapshot?.Attribution, state.Error);
@@ -206,16 +220,26 @@ public sealed class IpReputationService
         if (result.IsDemo) return result;
         var states = Volatile.Read(ref current).Where(state => Enabled(state.Feed)).ToArray();
         var now = DateTimeOffset.UtcNow;
+        var local = ManagedSnapshot();
         var details = new Dictionary<string, IpReputation>(StringComparer.OrdinalIgnoreCase);
         foreach (var address in result.Events.SelectMany(item => item.Ips).Concat(investigatedIp is null ? [] : new[] { investigatedIp }).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var named = IPAddress.TryParse(address, out var parsedAddress) ? policy.Match(parsedAddress) : null;
-            if (!IpInfoService.TryPublicAddress(address, out var ip))
-            { details[address] = new(address, "not-public", "Private or special-use address. Public reputation checks do not apply.", [], now, false, named?.Label, named?.Cidr, named?.IsInternal); continue; }
+            var isPublic = IpInfoService.TryPublicAddress(address, out var ip);
+            if (!isPublic)
+            {
+                if (parsedAddress is null)
+                { details[address] = new(address, "not-public", "Invalid IP address.", [], now, false, PublicFeedsApplicable: false); continue; }
+                ip = (parsedAddress.IsIPv4MappedToIPv6 ? parsedAddress.MapToIPv4() : parsedAddress).ToString();
+                if (local.Feed is null)
+                { details[address] = new(ip, "not-public", "Private or special-use address. Public reputation checks do not apply.", [], now, false, named?.Label, named?.Cidr, named?.IsInternal, false); continue; }
+            }
             var parsed = IPAddress.Parse(ip);
-            var canCheck = policy.Error is null && named?.IsInternal != true;
+            var canCheck = isPublic && policy.Error is null && named?.IsInternal != true;
             var matches = new List<ReputationMatch>();
-            foreach (var state in states)
+            if (local.Addresses.Contains(ip) && local.Feed is { } localFeed)
+                matches.Add(new(localFeed.Name, localFeed.SourceUrl, ip, localFeed.Description, null, now, false));
+            foreach (var state in isPublic ? states : [])
             {
                 if (state.Snapshot is not { } snapshot) continue;
                 var indicators = snapshot.Networks.Where(network => network.Contains(parsed)).Select(network => network.ToString());
@@ -223,18 +247,19 @@ public sealed class IpReputationService
                 foreach (var indicator in indicators) matches.Add(new(state.Feed.Name, state.Feed.SourceUrl, indicator, state.Feed.Description,
                     snapshot.PublishedAt, snapshot.Download.DownloadedAt, Stale(state, now)));
             }
-            var incomplete = states.Any(state => Stale(state, now) || state.Error is not null);
-            var status = matches.Count > 0 ? "listed" : states.Length == 0 ? "disabled" : incomplete ? "unknown" : "not-listed";
+            var incomplete = local.Feed?.Error is not null || (isPublic && states.Any(state => Stale(state, now) || state.Error is not null));
+            var status = matches.Count > 0 ? "listed" : states.Length == 0 && local.Feed is null ? "disabled" : incomplete ? "unknown" : "not-listed";
             var message = status switch {
-                "listed" => "Matched downloaded IP reputation lists." + (incomplete ? " Some sources are stale or unavailable." : ""),
+                "listed" => "Matched IP reputation lists." + (incomplete ? " Some sources are stale or unavailable." : ""),
                 "disabled" => "Local reputation lists are disabled.",
                 "unknown" => "No matches in available copies. Coverage is incomplete: a list is stale or unavailable.",
-                _ => "No matches in the downloaded lists. This does not establish that the IP is safe."
+                _ => "No matches in the checked lists. This does not establish that the IP is safe."
             };
-            if (!canCheck) message += policy.Error is null ? " Internal Address: no external reputation lookup." : "External lookup paused until expected networks are configured.";
-            details[address] = new(ip, status, message, matches, now, canCheck, named?.Label, named?.Cidr, named?.IsInternal);
+            if (!isPublic) message += " Private or special-use address: only the managed list is checked.";
+            else if (!canCheck) message += policy.Error is null ? " Internal Address: no external reputation lookup." : " External lookup paused until expected networks are configured.";
+            details[address] = new(ip, status, message, matches, now, canCheck, named?.Label, named?.Cidr, named?.IsInternal, isPublic);
         }
-        return result with { IpReputations = details, ReputationFeeds = states.Select(state => Describe(state, now)).ToArray() };
+        return result with { IpReputations = details, ReputationFeeds = states.Select(state => Describe(state, now)).Concat(local.Feed is { } feed ? [feed] : []).ToArray() };
     }
 }
 
