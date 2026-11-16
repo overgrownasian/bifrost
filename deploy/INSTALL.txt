@@ -1,0 +1,65 @@
+BIFROST / Interactive IIS installation
+
+Run on Windows Server 2019 or later using elevated, 64-bit Windows PowerShell 5.1.
+Before starting, create the production DNS record and install its trusted HTTPS
+certificate (with private key) in Local Computer > Personal. DNS must route this
+hostname back to this server for the HTTPS health check.
+
+Keep this folder's scripts, bifrost.zip and manifest.json together. Review the
+scripts and, if required by your organization's execution policy, unblock or sign
+them. The installer does not change execution policy.
+If you downloaded only the standalone installer kit, add bifrost.zip and
+manifest.json from the intended Bifrost CI artifact before running it.
+
+    .\Install-Bifrost.ps1
+
+The wizard prompts for installation directory, dedicated site/pool name, hostname,
+HTTPS port, certificate, organization, Entra tenant/app/secret and Adlumin
+tenant/API key. IPinfo and AbuseIPDB keys are optional. Secrets are masked at the
+prompt and stored in config\iis.settings.json with restricted NTFS permissions.
+They are not copied into application releases. Do not run with Start-Transcript
+or copy the protected server configuration into a Git repository or build bundle.
+
+The first pass can install IIS and Microsoft's .NET 10 Hosting Bundle. Downloads
+require Microsoft's SHA-512 checksum and valid publisher signature. If installed
+or repaired, restart Windows and rerun before deployment; the script does not
+restart other IIS sites or automatically reboot the server.
+
+Use a new local installation directory, such as C:\Bifrost. Subfolders:
+    releases  - versioned application releases
+    config    - protected production settings and installer ownership information
+    data      - permanent settings, downloaded feeds, evidence locker, sign-in keys
+    backups   - reserved for your backup process; backups are not scheduled here
+    bootstrap - initial site target, retained if first deployment fails
+
+After reviewing the displayed plan, type INSTALL to apply it. Optional firewall
+access is limited to the HTTPS port on Domain and Private network profiles.
+The installer refuses unrelated existing sites/pools and shared app pools.
+It checks the package and HTTPS health/version, rolling back the application path
+if deployment fails. Existing evidence and release directories are never deleted.
+Re-running against a managed installation reuses its credentials; edit the protected
+JSON separately if a credential changes. Take a backup before updating existing
+evidence databases. Application rollback does not restore or roll back the database.
+
+Entra setup (the wizard displays the complete URLs, including custom ports):
+    Web redirect:        https://<hostname>/signin-oidc
+    Signed-out callback: https://<hostname>/signout-callback-oidc
+Create/assign the Bifrost.Investigator app role to authorized investigators.
+Keep the same Entra tenant and user identities when migrating existing case owners.
+Graph uses the Entra application by default; grant the documented application
+permissions/admin consent for the data features you enable. The installer does
+not change Entra registrations, consent or roles.
+
+Optional advanced connections can be added to the protected JSON after install:
+MicrosoftGraph (separate app credentials) and GoogleDrive (ServiceAccountPath and
+DelegatedUser). Store Google keys outside releases and grant the pool read access.
+This wizard configures Entra investigator login. Use the repository's manual IIS
+instructions for Google investigator login or an existing unmanaged IIS site.
+
+Verify real investigator sign-in and an Adlumin search after installation. Health
+checks validate startup only, not API credentials or permissions. Migrate selected
+development settings/cases separately with the source application stopped, and
+configure consistent, off-server backups of the permanent data directory.
+
+Future automated releases use Deploy-Iis.ps1 and the existing GitHub deployment
+workflow. This installer does not register a GitHub Actions runner.

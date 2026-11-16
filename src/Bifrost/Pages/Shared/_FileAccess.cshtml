@@ -1,0 +1,22 @@
+@model FileAccessSnapshot
+<div class="file-access-snapshot">
+<p class="@(Model.Status is "unavailable" or "partial" ? "warning-text" : "file-note")">@Model.Message</p>
+@if (Model.Status != "not-checked") { <p class="file-note">Checked <time data-cache-time datetime="@Model.CheckedAt.ToString("O")">@Model.CheckedAt.ToString("u")</time> using @Model.Provider.</p> }
+@if (Model.Name is not null || Model.CreatedAt is not null || Model.Owners?.Count > 0) {
+<dl class="file-provider-facts">
+@if (Model.Name is { } name) { <dt>Current name</dt><dd>@name</dd> }
+@if (Model.CreatedAt is { } created) { <dt>Created</dt><dd><time data-cache-time datetime="@created.ToString("O")">@created.ToString("u")</time></dd> }
+@if (Model.Owners?.Count > 0) { <dt>Owner</dt><dd>@string.Join("; ", Model.Owners)</dd> }
+@if (Model.Location is { } location) { <dt>Current location</dt><dd>@location</dd> }
+</dl>
+}
+@if (Model.Permissions.Count > 0) {
+<div class="file-table-scroll"><table><thead><tr><th>Principal</th><th>Permission</th></tr></thead><tbody>
+@foreach (var permission in Model.Permissions) {
+<tr><td>@permission.Principal<small>@permission.Type</small></td><td>@permission.Role<small>@permission.Scope</small>
+@if (permission.ExpiresAt is { } expiry) { <small>Expires <time data-cache-time datetime="@expiry.ToString("O")">@expiry.ToString("u")</time></small> }
+</td></tr>
+}
+</tbody></table></div>
+}
+</div>

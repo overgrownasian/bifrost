@@ -10,6 +10,8 @@ public static class LocalEnvironment
         ["BIFROST_ORGANIZATION"] = "Organization:Name",
         ["GOOGLE_AUTH_CLIENT_ID"] = "GoogleAuthentication:ClientId",
         ["GOOGLE_AUTH_CLIENT_SECRET"] = "GoogleAuthentication:ClientSecret",
+        ["GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH"] = "GoogleDrive:ServiceAccountPath",
+        ["GOOGLE_DRIVE_DELEGATED_USER"] = "GoogleDrive:DelegatedUser",
         ["GRAPH_ENABLED"] = "MicrosoftGraph:Enabled",
         ["GRAPH_TENANT_ID"] = "MicrosoftGraph:TenantId",
         ["GRAPH_APP_ID"] = "MicrosoftGraph:ClientId",

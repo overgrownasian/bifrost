@@ -20,7 +20,7 @@ public sealed class ConnectionsModel(AuthenticationNetworks networks, AccessMode
     {
         if (!CanEdit) return StatusCode(403);
         await Task.WhenAll(reputation.RefreshAsync(true, cancellationToken), privateRelay.RefreshAsync(true, cancellationToken));
-        ReputationStatus = "IP feed refresh finished. Sources checked in the past five minutes were reused. Reopen an investigation to apply the latest lists.";
+        ReputationStatus = "IP feed refresh finished. Recently checked sources were reused (five minutes; 15 minutes for TweetFeed). Reopen an investigation to apply the latest lists.";
         return RedirectToPage("/Connections", null, null, "ip-reputation-sources");
     }
 

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Bifrost.Pages;
 
-public sealed class SignInsModel(GraphSignInService graph, IpInfoService ipInfo, AccessMode access, AuthenticationNetworks networks, ApplePrivateRelayService privateRelay) : PageModel
+public sealed class SignInsModel(GraphSignInService graph, IpInfoService ipInfo, AccessMode access, AuthenticationNetworks networks, ApplePrivateRelayService privateRelay, InvestigationCache cache) : PageModel
 {
     [BindProperty] public GraphSignInQuery Query { get; set; } = new();
     [BindProperty] public string NetworkPolicyVersion { get; set; } = "";
@@ -20,6 +20,8 @@ public sealed class SignInsModel(GraphSignInService graph, IpInfoService ipInfo,
         var assessed = networks.Assess(result);
         if (assessed.NetworkPolicyVersion != NetworkPolicyVersion)
             return new JsonResult(new { error = "Expected authentication networks changed. Run the investigation again before loading Graph sign-ins." }) { StatusCode = 409 };
-        return new JsonResult(privateRelay.Enrich(await ipInfo.EnrichAsync(assessed, cancellationToken)));
+        var enriched = privateRelay.Enrich(await ipInfo.EnrichAsync(assessed, cancellationToken));
+        var saved = cache.Save(User, new InvestigationQuery { Account = Query.Account, Hours = 0, Start = enriched.Start, End = enriched.End }, enriched, "Microsoft Graph sign-ins", false);
+        return new JsonResult(enriched with { EvidenceCaptureId = saved?.Id });
     }
 }

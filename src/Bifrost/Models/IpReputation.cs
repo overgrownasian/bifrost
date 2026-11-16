@@ -7,6 +7,9 @@ public sealed class IpReputationOptions
     public bool BlocklistDe { get; set; } = true;
     public bool Ipsum { get; set; } = true;
     public bool Firehol { get; set; } = true;
+    public bool X4BVpn { get; set; } = true;
+    public bool X4BDatacenter { get; set; } = true;
+    public bool TweetFeed { get; set; } = true;
 }
 
 public sealed class AbuseIpDbOptions
@@ -20,7 +23,7 @@ public sealed record ReputationFeed(string Id, string Name, string Url, string S
     string Status, int Entries, DateTimeOffset? PublishedAt, DateTimeOffset? DownloadedAt, DateTimeOffset? AttemptedAt,
     string? Attribution, string? Error);
 public sealed record ReputationMatch(string Source, string SourceUrl, string Indicator, string Description,
-    DateTimeOffset PublishedAt, DateTimeOffset DownloadedAt, bool Stale);
+    DateTimeOffset? PublishedAt, DateTimeOffset DownloadedAt, bool Stale);
 public sealed record IpReputation(string Ip, string Status, string Message, IReadOnlyList<ReputationMatch> Matches,
     DateTimeOffset CheckedAt, bool CanCheckAbuseIpDb, string? NetworkLabel = null, string? MatchedCidr = null, bool? IsInternalNetwork = null);
 public sealed record AbuseIpDbResult(string Ip, string Status, string Message, DateTimeOffset? CheckedAt = null,

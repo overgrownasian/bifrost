@@ -7,7 +7,7 @@ namespace Bifrost.Services;
 
 public static class Microsoft365Normalizer
 {
-    public static SecurityEvent Apply(SecurityEvent item, JsonElement record)
+    public static SecurityEvent Apply(SecurityEvent item, JsonElement record, string? bifrostApplicationId = null)
     {
         var parser = EventNormalizer.First(record, ["parser"]);
         if (item.Source != "microsoft_graph" && !string.Equals(EventNormalizer.First(record, ["event_type"]), "office365_events", StringComparison.OrdinalIgnoreCase) &&
@@ -15,7 +15,9 @@ public static class Microsoft365Normalizer
             EventNormalizer.Field(record, "o365_data").ValueKind != JsonValueKind.True &&
             parser is not ("azure_auditlogs_signins" or "azure_auditlogs_directoryaudits" or "azure_auditlogs_directory_audits")) return item;
 
-        using var embedded = EventNormalizer.ReadEmbedded(record);
+        using var complete = EventNormalizer.ReadEmbedded(record);
+        using var recovered = complete is null && parser == "azure_auditlogs_signins" ? EventNormalizer.ReadCompleteProperties(record) : null;
+        var embedded = complete ?? recovered;
         JsonElement Value(params string[] paths)
         {
             foreach (var root in new[] { record, embedded?.RootElement ?? default })
@@ -29,6 +31,8 @@ public static class Microsoft365Normalizer
             return default;
         }
         string? Text(params string[] paths) => Value(paths) is var value && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        string? ConfiguredApplication(string? applicationId) => Guid.TryParse(applicationId, out var id) && id != Guid.Empty &&
+            Guid.TryParse(bifrostApplicationId, out var configuredId) && id == configuredId ? "Bifrost" : null;
         string? Flag(string path) => Value(path).ValueKind switch
         { JsonValueKind.True => "Yes", JsonValueKind.False => "No", _ => null };
         var facts = new List<EvidenceFact>();
@@ -49,15 +53,20 @@ public static class Microsoft365Normalizer
         }
         var isSignIn = item.Source == "microsoft_graph" || parser == "azure_auditlogs_signins" ||
             Text("appDisplayName") is not null && Value("status").ValueKind == JsonValueKind.Object;
+        var auditOperation = Text("Operation", "action");
+        var isAuditSignIn = !isSignIn && (auditOperation is "UserLoggedIn" or "UserLoginFailed" || Scalar(Value("RecordType")) == "15");
         var isDirectoryAudit = !isSignIn && Text("activityDisplayName") is not null;
         var isSafeLinksClick = !isSignIn && !isDirectoryAudit &&
             (Text("Operation") == "TIUrlClickData" || Scalar(Value("RecordType")) == "41");
         var title = "Microsoft 365: " + (Text("Operation", "activity", "action") ?? "Audit record");
         var summary = "Microsoft 365 audit evidence. Inspect the original record for fields not mapped here.";
         var interpretation = "Microsoft 365 evidence forwarded by Adlumin. A text match may identify an actor, a target or another account mentioned in the record.";
-        var account = item.Account;
+        var account = Text("userPrincipalName") ?? item.Account;
         var accountLabel = item.AccountLabel;
-        var device = Text("deviceDetail.displayName") ?? (isSignIn ? Text("hostname") : null);
+        // Adlumin's sign-in hostname can be an OS/browser description, not a device name.
+        var device = Text("deviceDetail.displayName");
+        if (account is not null && item.Account is not null && !account.Equals(item.Account, StringComparison.OrdinalIgnoreCase))
+            Fact("Account label from Adlumin", item.Account);
         var isDetection = item.IsDetection;
         var ips = new List<string>(item.Ips);
         foreach (var path in new[] { "ipAddress", "ClientIP", "ClientIPAddress", "initiatedBy.user.ipAddress", "source_ip_address", "SenderIp" })
@@ -78,15 +87,17 @@ public static class Microsoft365Normalizer
             var codeValue = Value("status.errorCode");
             int? code = codeValue.ValueKind == JsonValueKind.Number && codeValue.TryGetInt32(out var number) && number >= 0 ? number : null;
             var pending = code is 70016;
-            var outcome = code is 0 ? "Succeeded" : pending ? "Authorization pending" : code.HasValue ? "Unsuccessful" : "Not reported";
-            var app = Text("appDisplayName");
-            title = (code is 0 ? "Sign-in succeeded" : pending ? "Sign-in authorization pending" : code.HasValue ? "Sign-in unsuccessful" : "Sign-in result unknown") +
+            var expired = code is 70044;
+            var outcome = code is 0 ? "Succeeded" : pending ? "Authorization pending" : expired ? "Session expired" : code.HasValue ? "Unsuccessful" : "Not reported";
+            var app = Text("appDisplayName") ?? ConfiguredApplication(Text("appId"));
+            title = (code is 0 ? "Sign-in succeeded" : pending ? "Sign-in authorization pending" : expired ? "Sign-in session expired" : code.HasValue ? "Sign-in unsuccessful" : "Sign-in result unknown") +
                 (app is null ? "" : ": " + app);
             account = Text("userPrincipalName") ?? item.Account;
             accountLabel = "Sign-in account";
             interpretation = "Sign-in outcome comes from Microsoft's error code. MFA may be satisfied by a claim from an earlier authentication; this record does not necessarily show a new MFA prompt. Device flags and Conditional Access results are separate reported facts.";
             if (pending)
                 interpretation = "Microsoft code 70016 means authorization was still pending at this event's time. This record does not establish a rejected password or the final sign-in outcome. Review related records for completion; timing alone does not identify the initiating application.";
+            if (expired) interpretation += " Code 70044 reports an expired or invalid session due to Conditional Access sign-in frequency checks; it does not by itself indicate an incorrect password.";
             Fact("Service", "Microsoft Entra ID"); Fact("Sign-in result", outcome);
             Fact("Error code", code?.ToString(CultureInfo.InvariantCulture));
             if (code is > 0) Fact(pending ? "Status detail" : "Failure reason", Text("status.failureReason"));
@@ -95,6 +106,7 @@ public static class Microsoft365Normalizer
             Fact("User display name", Text("userDisplayName"));
             Fact("Interactive sign-in", Flag("isInteractive")); Fact("Client", Text("clientAppUsed"));
             Fact("Browser", Text("deviceDetail.browser")); Fact("Operating system", Text("deviceDetail.operatingSystem"));
+            Fact("User agent", Text("userAgent")); Fact("Session ID", Text("sessionId"));
             Fact("Device join type", Text("deviceDetail.trustType"));
             Fact("Device managed (reported)", Flag("deviceDetail.isManaged"));
             Fact("Device compliant (reported)", Flag("deviceDetail.isCompliant"));
@@ -126,12 +138,96 @@ public static class Microsoft365Normalizer
             }
             Fact("Sign-in risk", Text("riskLevelDuringSignIn")); Fact("Aggregate risk", Text("riskLevelAggregated"));
             Fact("Risk state", Text("riskState")); Fact("Risk detail", Text("riskDetail"));
-            summary = string.Join(". ", new[] { Text("clientAppUsed"), device,
+            summary = string.Join(". ", new[] {
+                code is > 0 ? "Error " + code + (Text("status.failureReason") is { } reason ? ": " + reason.TrimEnd('.') : "") : null,
+                Text("clientAppUsed"), device,
+                string.Join(" / ", new[] { Text("deviceDetail.operatingSystem"), Text("deviceDetail.browser") }.Where(v => v is not null)) is { Length: > 0 } client ? client : null,
                 Text("conditionalAccessStatus") is { } ca ? "Conditional Access: " + ca : null,
                 Text("status.additionalDetails") }.Where(v => v is not null));
             if (summary.Length == 0) summary = "Reported sign-in result: " + outcome + ".";
             if (pending)
                 summary = "Microsoft reported authorization pending (70016). This is an intermediate state; the final outcome is not established by this record.";
+        }
+        else if (isAuditSignIn)
+        {
+            string? Property(string collection, params string[] names)
+            {
+                foreach (var root in new[] { record, embedded?.RootElement ?? default })
+                {
+                    foreach (var name in names)
+                        // "Id" at the record root identifies the audit event, not the device.
+                        if (name != "Id" && PropertyText(EventNormalizer.Field(root, name)) is { } direct) return direct;
+                    var properties = EventNormalizer.Field(root, collection);
+                    if (properties.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var property in properties.EnumerateArray())
+                        if (names.Contains(EventNormalizer.First(property, ["Name"]), StringComparer.OrdinalIgnoreCase) &&
+                            PropertyText(EventNormalizer.Field(property, "Value")) is { } value) return value;
+                }
+                return null;
+            }
+            string? DeviceFlag(string name) => Property("DeviceProperties", name) is { } value ?
+                bool.TryParse(value, out var flag) ? flag ? "Yes" : "No" : value : null;
+            var rawCode = Scalar(Value("ErrorNumber", "ErrorCode"));
+            var code = NonnegativeInteger(Value("ErrorNumber", "ErrorCode"));
+            var logonError = Text("LogonError");
+            var hasError = !string.IsNullOrWhiteSpace(logonError) && logonError.Trim().ToLowerInvariant() is not ("none" or "0" or "success" or "succeeded" or "noerror");
+            var pending = code == 70016;
+            var blocked = code == 53003 || string.Equals(logonError, "BlockedByConditionalAccess", StringComparison.OrdinalIgnoreCase);
+            var expired = code == 70044 || string.Equals(logonError, "SsoArtifactExpiredDueToConditionalAccess", StringComparison.OrdinalIgnoreCase);
+            var failed = code > 0 || hasError || auditOperation == "UserLoginFailed";
+            var succeeded = !failed && (code == 0 || auditOperation == "UserLoggedIn");
+            var outcome = pending ? "Authorization pending" : blocked ? "Blocked by Conditional Access" : expired ? "Session expired" : failed ? "Unsuccessful" : succeeded ? "Succeeded" : "Not reported";
+            var resourceId = Text("ObjectId", "destination_resource_Id");
+            var resource = Text("ResourceDisplayName", "resourceDisplayName") ??
+                (string.Equals(resourceId, "00000003-0000-0000-c000-000000000000", StringComparison.OrdinalIgnoreCase) ? "Microsoft Graph" : null);
+            var application = Text("ApplicationDisplayName", "AppDisplayName", "ApplicationName", "appDisplayName") ??
+                ConfiguredApplication(Text("ApplicationId", "AppId"));
+            var os = Property("DeviceProperties", "OS", "OperatingSystem");
+            var browser = Property("DeviceProperties", "BrowserType", "Browser");
+            var userAgent = Property("ExtendedProperties", "UserAgent");
+            var compliant = DeviceFlag("IsCompliant");
+            device = Property("DeviceProperties", "DisplayName", "Display name");
+            var actors = Value("Actor");
+            var actorAccounts = actors.ValueKind == JsonValueKind.Array ? actors.EnumerateArray()
+                .Where(actor => Scalar(EventNormalizer.Field(actor, "Type")) == "5")
+                .Select(actor => EventNormalizer.First(actor, ["ID"]))
+                .OfType<string>().Where(value => value.Contains('@')).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+            account = Text("UserId") ?? (actorAccounts.Length == 1 ? actorAccounts[0] : null);
+            accountLabel = "Sign-in account";
+            title = (pending ? "Sign-in authorization pending" : blocked ? "Sign-in blocked by Conditional Access" : expired ? "Sign-in session expired" : failed ? "Sign-in unsuccessful" : succeeded ? "Sign-in succeeded" : "Sign-in result unknown") +
+                (application is null ? "" : ": " + Preview(application, 120));
+            var reason = pending ? "Authorization is still pending; the final outcome is not established." : blocked ? "Conditional Access prevented token issuance." : expired ? "Session expired or invalid due to Conditional Access sign-in frequency checks." : hasError ? logonError : null;
+            summary = string.Join(". ", new[] {
+                resource is null ? null : "Resource: " + Preview(resource, 120),
+                account is null ? null : account + (Text("ClientIP", "ActorIpAddress", "source_ip_address") is { } ip ? " from " + ip : ""),
+                string.Join(" / ", new[] { os, browser }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } client ? client : null,
+                rawCode is null ? reason : "Error " + rawCode + (reason is null ? "" : ": " + reason.TrimEnd('.')),
+                compliant is null ? null : "Device compliant (reported): " + compliant
+            }.Where(value => value is not null));
+            if (summary.Length == 0) summary = "Microsoft Entra sign-in audit. Outcome: " + outcome + ".";
+            Fact("Service", "Microsoft Entra ID / sign-in audit"); Fact("Sign-in result", outcome); Fact("Error code", rawCode);
+            Fact(pending ? "Status detail" : "Failure reason", reason); Fact("Logon error (reported)", logonError);
+            Fact("Conditional Access", blocked ? "Blocked; policy name not included in this audit record" : null);
+            Fact("Application", application ?? "Name not reported"); Fact("Application ID", Text("ApplicationId", "AppId"));
+            Fact("Resource", resource); Fact("Resource ID", resourceId);
+            Fact("Operating system", os); Fact("Browser", browser); Fact("Device name", device);
+            Fact("Device ID", Property("DeviceProperties", "DeviceId", "Id"));
+            Fact("Device compliant (reported)", compliant); Fact("Device managed (reported)", DeviceFlag("IsManaged"));
+            Fact("Device compliant and managed (reported)", DeviceFlag("IsCompliantAndManaged"));
+            var trust = Property("DeviceProperties", "DeviceTrustType");
+            Fact("Device join type (reported)", trust switch { "0" => "Microsoft Entra registered", "1" => "Microsoft Entra joined", "2" => "Hybrid Microsoft Entra joined", _ => trust });
+            Fact("User agent", userAgent); Fact("Request type", Property("ExtendedProperties", "RequestType"));
+            // This extended-property code has no documented mapping to the account-logon enums.
+            Fact("Authentication method code (reported)", Property("ExtendedProperties", "UserAuthenticationMethod"));
+            Fact("Session ID", Property("DeviceProperties", "SessionId"));
+            Fact("Inter-system ID", Text("InterSystemsId")); Fact("Intra-system ID", Text("IntraSystemId"));
+            Fact("Workload", Text("Workload")); Fact("Operation", auditOperation);
+            Fact("Audit operation result (not sign-in outcome)", Text("ResultStatus"));
+            Fact("Audit result detail (reported)", Property("ExtendedProperties", "ResultStatusDetail"));
+            interpretation = "Microsoft Entra STS sign-in audit. ResultStatus describes the audit/HTTP operation and does not by itself establish a successful authentication. The sign-in outcome uses the operation, error code and LogonError. Device flags are reported state; they do not identify which policy caused a block or prove that MFA occurred.";
+            if (blocked) interpretation += " Error 53003 / BlockedByConditionalAccess means token issuance was blocked. Use Recent sign-ins to inspect policy details if available.";
+            if (pending) interpretation += " Code 70016 is an intermediate authorization state, not a final rejection.";
+            if (expired) interpretation += " The session expired or became invalid under sign-in frequency checks; this does not by itself indicate an incorrect password.";
         }
         else if (isDirectoryAudit)
         {
@@ -214,6 +310,70 @@ public static class Microsoft365Normalizer
                 file is null ? resource : null }.Where(v => v is not null));
             if (summary.Length == 0) summary = "Microsoft 365 audit operation: " + operation;
             interpretation = "Microsoft 365 audit operation. Reported result describes this operation; it does not by itself establish a successful authentication. The resource and mailbox owner may differ from the actor.";
+            if (workload is "OneDrive" or "SharePoint")
+            {
+                var app = Text("ApplicationDisplayName", "AppAccessContext.ClientAppName");
+                Fact("Application", app); Fact("Application ID", Text("ApplicationId", "AppAccessContext.ClientAppId"));
+                Fact("Client application ID", Text("AppAccessContext.ClientAppId")); Fact("Authentication type", Text("AuthenticationType"));
+                Fact("Managed device (reported)", Flag("IsManagedDevice")); Fact("Platform", Text("Platform"));
+                Fact("Device label (reported)", Text("DeviceDisplayName")); Fact("Browser", Text("BrowserName")); Fact("Browser version", Text("BrowserVersion"));
+                Fact("Item type", Text("ItemType")); Fact("File extension", Text("SourceFileExtension"));
+                Fact("File size (bytes)", NonnegativeInteger(Value("FileSizeBytes"))?.ToString("N0", CultureInfo.InvariantCulture));
+                Fact("Site ID", Text("Site")); Fact("Web ID", Text("WebId")); Fact("List ID", Text("ListId")); Fact("List item ID", Text("ListItemUniqueId"));
+                Fact("Request method", Text("AppAccessContext.RequestMethod")); Fact("Client correlation ID", Text("AppAccessContext.CorrelationId"));
+                summary = string.Join(". ", new[] { account is null ? null : "Actor: " + account, app, Text("Platform"),
+                    Flag("IsManagedDevice") is { } managed ? "Managed device: " + managed : null,
+                    Text("SourceRelativeUrl") is { } folder ? "Folder: " + Preview(folder, 100) : null,
+                    Text("ResultStatus") is { } fileResult ? "Result: " + fileResult : null }.OfType<string>());
+            }
+            if (workload == "Exchange" && operation is "New-InboxRule" or "Set-InboxRule" or "Remove-InboxRule")
+            {
+                var parameterValue = Value("Parameters");
+                var parameters = parameterValue.ValueKind == JsonValueKind.Array ? parameterValue.EnumerateArray().ToArray() : [];
+                string? Parameter(string name) => Join(parameters.Where(p => EventNormalizer.First(p, ["Name"])?.Equals(name, StringComparison.OrdinalIgnoreCase) == true)
+                    .Select(p => EventNormalizer.Field(p, "Value")).SelectMany(v => v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(PropertyText) : [PropertyText(v)]).OfType<string>());
+                var ruleName = Parameter("Name") ?? Parameter("Identity");
+                title = OperationTitle(operation) + (ruleName is null ? "" : ": " + Preview(ruleName, 160));
+                Fact("Rule name", ruleName);
+                foreach (var (key, label) in new[] { ("From", "Rule: from"), ("SentTo", "Rule: sent to"), ("SubjectContainsWords", "Rule: subject contains"),
+                    ("BodyContainsWords", "Rule: body contains"), ("FromAddressContainsWords", "Rule: sender address contains"),
+                    ("ForwardTo", "Rule: forward to"), ("ForwardAsAttachmentTo", "Rule: forward as attachment to"), ("RedirectTo", "Rule: redirect to"),
+                    ("MoveToFolder", "Rule: move to folder"), ("CopyToFolder", "Rule: copy to folder"), ("DeleteMessage", "Rule: delete message"),
+                    ("MarkAsRead", "Rule: mark as read"), ("StopProcessingRules", "Rule: stop processing other rules"), ("Enabled", "Rule: enabled") }) Fact(label, Parameter(key));
+                ExchangeClientFacts();
+                summary = string.Join(". ", new[] { account is null ? null : "Actor: " + account,
+                    Parameter("From") is { } from ? "Matches sender: " + Preview(from, 100) : null,
+                    Parameter("ForwardTo") is { } forward ? "Forward to: " + Preview(forward, 100) : null,
+                    Parameter("RedirectTo") is { } redirect ? "Redirect to: " + Preview(redirect, 100) : null,
+                    Parameter("MoveToFolder") is { } move ? "Move to: " + Preview(move, 100) : null,
+                    Text("ResultStatus") is { } ruleResult ? "Result: " + ruleResult : null }.OfType<string>());
+                interpretation = "An inbox-rule configuration operation. Conditions and actions describe the rule; this record does not establish that any messages were forwarded, moved or deleted.";
+            }
+            if (operation == "AlertTriggered")
+            {
+                title = "Microsoft 365 alert: " + (Text("Name") ?? "Alert triggered"); isDetection = true; accountLabel = "Reporting actor";
+                Fact("Alert name", Text("Name")); Fact("Alert ID", Text("AlertId")); Fact("Alert severity", Text("Severity")); Fact("Alert status", Text("Status"));
+                Fact("Alert source", Text("Source")); Fact("Alert category", Text("Category")); Fact("Policy ID", Text("PolicyId"));
+                using var alertData = ReadAlertData(Text("Data"));
+                var data = alertData?.RootElement ?? default;
+                var alertOperation = EventNormalizer.First(data, ["op", "lon"]);
+                Fact("Alert operation", alertOperation); Fact("Affected account (reported)", EventNormalizer.First(data, ["f3u", "ev"]));
+                Fact("Alert description", EventNormalizer.First(data, ["ad"]));
+                DateFact("Alert window start", EventNormalizer.First(data, ["ts"])); DateFact("Alert window end", EventNormalizer.First(data, ["te"]));
+                var counters = new List<string>();
+                if (alertOperation == "EmailSendingLimitExceeded")
+                    foreach (var entry in (EventNormalizer.First(data, ["rs"]) ?? "").Split(';'))
+                    {
+                        var pair = entry.Split('=', 2); if (pair.Length != 2) continue;
+                        var label = pair[0].Trim() switch { "InternalRecipientCountToday" => "Internal recipients today", "ExternalRecipientCountToday" => "External recipients today", _ => null };
+                        if (label is not null && long.TryParse(pair[1], NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count >= 0)
+                        { Fact(label + " (reported)", count.ToString(CultureInfo.InvariantCulture)); counters.Add(label + ": " + count.ToString(CultureInfo.InvariantCulture)); }
+                    }
+                summary = string.Join(". ", new[] { EventNormalizer.First(data, ["f3u", "ev"]) is { } affected ? "Affected: " + affected : null,
+                    Text("Status") is { } alertStatus ? "Status: " + alertStatus : null }.OfType<string>().Concat(counters));
+                if (summary.Length == 0) summary = "Microsoft 365 alert recorded";
+                interpretation = "A Microsoft 365 alert. The reporting actor can be a service rather than the affected user. Recipient counters are reported totals, not individual send events or confirmed deliveries.";
+            }
             if (workload == "Exchange" && operation == "MailItemsAccessed")
             {
                 var properties = Value("OperationProperties");
@@ -357,6 +517,12 @@ public static class Microsoft365Normalizer
             }
         }
 
+        if (recovered is not null)
+        {
+            Fact("Source record completeness", "Incomplete embedded JSON; only fully received fields are shown.");
+            summary = summary.TrimEnd('.', ' ') + ". Source record incomplete.";
+            interpretation += " Adlumin supplied incomplete embedded JSON. Only complete top-level fields were recovered; the original record is unchanged and omitted fields remain unknown.";
+        }
         // Adlumin's outer ID can belong to ingestion; use Microsoft's embedded sign-in ID when present.
         string? signInId = null;
         if (isSignIn)
@@ -366,18 +532,22 @@ public static class Microsoft365Normalizer
                 EventNormalizer.Field(native, "userPrincipalName").ValueKind == JsonValueKind.String && EventNormalizer.Field(native, "status").ValueKind == JsonValueKind.Object)
                 signInId = EventNormalizer.First(native, ["id"]);
         }
+        // Keep the STS audit ID separate; only an exact native-ID/account match can join it to a sign-in.
+        var auditRecord = embedded?.RootElement ?? record;
+        var auditId = isAuditSignIn && (EventNormalizer.First(auditRecord, ["Operation"]) is "UserLoggedIn" or "UserLoginFailed") &&
+            Guid.TryParse(EventNormalizer.First(auditRecord, ["Id"]), out var nativeAuditId) && nativeAuditId != Guid.Empty ? nativeAuditId.ToString("D") : null;
         Fact(isSignIn ? "Microsoft sign-in ID" : "Record ID", isSignIn ? signInId : Text("id", "Id")); Fact("Correlation ID", Text("correlationId", "CorrelationId"));
         if (DateTimeOffset.TryParse(Text("adlumin_date_time_processed", "adlumin_parsed_time"), CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var collected))
             DateFact("Processed by Adlumin", collected.ToString("O", CultureInfo.InvariantCulture));
-        var isAuthentication = !isSafeLinksClick && (isSignIn || Text("Operation") is "UserLoggedIn" or "UserLoginFailed");
+        var isAuthentication = !isSafeLinksClick && (isSignIn || isAuditSignIn);
         var sourceIp = isSignIn ? Text("ipAddress") ?? Text("source_ip_address") :
             isDirectoryAudit ? Text("initiatedBy.user.ipAddress") :
             isSafeLinksClick ? Text("UserIp", "UserIP") :
             Text("Operation") == "TIMailData" ? Text("SenderIp") : Text("ClientIP") ?? Text("ClientIPAddress") ?? Text("ActorIpAddress");
         var sourceIps = EventNormalizer.SourceAddress(sourceIp);
         var behavior = isSafeLinksClick ? "safe-links-clicked" : isSignIn || isDirectoryAudit ? null : BehaviorCategory(Text("Operation"), Text("Workload"), Value("ResultStatus"));
-        return item with { Provider = "Microsoft 365", SignInId = signInId, IsAuthentication = isAuthentication,
+        return item with { Provider = "Microsoft 365", SignInId = signInId, SignInAuditId = auditId, IsAuthentication = isAuthentication,
             BehaviorCategories = behavior is null ? [] : [behavior],
             BehaviorId = isSignIn ? signInId : behavior is null && !isAuthentication ? null : EventNormalizer.First(embedded?.RootElement ?? record, ["Id"]),
             SourceIps = sourceIps,
@@ -406,6 +576,12 @@ public static class Microsoft365Normalizer
     private static string? Scalar(JsonElement value) => value.ValueKind switch
     { JsonValueKind.String => value.GetString(), JsonValueKind.Number => value.GetRawText(), _ => null };
 
+    private static string? PropertyText(JsonElement value)
+    {
+        var text = value.ValueKind switch { JsonValueKind.True => "True", JsonValueKind.False => "False", _ => Scalar(value) };
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
     private static string[] MailRecipients(JsonElement value)
     {
         var entries = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().ToArray() : [value];
@@ -422,6 +598,12 @@ public static class Microsoft365Normalizer
 
     private static string Preview(string value, int limit) => value.Length <= limit ? value : value[..limit] + "…";
 
+    private static JsonDocument? ReadAlertData(string? value)
+    {
+        if (value is null || value.Length > 262144) return null;
+        try { return JsonDocument.Parse(value); } catch (JsonException) { return null; }
+    }
+
     private static string? Join(IEnumerable<string> values)
     {
         var list = values.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
@@ -431,8 +613,9 @@ public static class Microsoft365Normalizer
 
     private static string OperationTitle(string operation) => operation switch
     {
-        "FileAccessed" => "File accessed", "FileDownloaded" => "File downloaded", "FileUploaded" => "File uploaded",
-        "FileModified" => "File modified", "FileDeleted" => "File deleted", "FileRecycled" => "File recycled",
+        "FileAccessed" => "File accessed", "FilePreviewed" => "File previewed", "FileDownloaded" => "File downloaded", "FileUploaded" => "File uploaded",
+        "FileModified" => "File modified", "FileModifiedExtended" => "File modification continued", "FolderCreated" => "Folder created",
+        "FileDeleted" => "File deleted", "FileRecycled" => "File recycled",
         "FileRenamed" => "File renamed", "FileMoved" => "File moved", "FileCopied" => "File copied",
         "FileSyncUploadedFull" => "File synced to cloud", "FileSyncDownloadedFull" => "File synced from cloud",
         "SharingSet" => "Sharing changed", "SharingInvitationCreated" => "Sharing invitation created",

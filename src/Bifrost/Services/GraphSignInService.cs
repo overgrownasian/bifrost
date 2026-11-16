@@ -88,7 +88,7 @@ public sealed class GraphSignInService(IHttpClientFactory clients, IConfiguratio
                         !DateTimeOffset.TryParse(EventNormalizer.First(raw, ["createdDateTime"]), CultureInfo.InvariantCulture,
                             DateTimeStyles.AssumeUniversal, out var time) || time < query.Start || time > query.End)
                     { if (!warnings.Contains("Microsoft Graph returned records outside the requested account/time scope or missing identifiers; those records were skipped.")) warnings.Add("Microsoft Graph returned records outside the requested account/time scope or missing identifiers; those records were skipped."); continue; }
-                    var item = EventNormalizer.Normalize(raw, "microsoft_graph", new());
+                    var item = EventNormalizer.Normalize(raw, "microsoft_graph", new(), config["AzureAd:ClientId"]);
                     events[id] = item with { Id = "graph:" + id, Provider = "Microsoft Entra (Graph)" };
                 }
                 var continuation = EventNormalizer.Field(json.RootElement, "@odata.nextLink");

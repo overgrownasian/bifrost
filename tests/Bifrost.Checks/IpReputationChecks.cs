@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 internal static class IpReputationChecks
 {
-    private static IpReputationOptions LegacyOptions() => new() { Ipsum = false, Firehol = false };
+    private static IpReputationOptions LegacyOptions() => new() { Ipsum = false, Firehol = false, X4BVpn = false, X4BDatacenter = false, TweetFeed = false };
     private static InvestigationResult Result(params string[] ips) => new("alex@example.com", DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow,
         false, [new("one", DateTimeOffset.UtcNow, "Original title", "Original evidence", "low", "endpoint_data", false, "alex@example.com", ips, [], JsonSerializer.SerializeToElement(new { original = true }))], [], 1);
     private static string Drop(string cidr, DateTimeOffset published, bool duplicate = false) => string.Concat(Enumerable.Repeat(JsonSerializer.Serialize(new { cidr, sblid = "SBL123" }) + "\n", duplicate ? 2 : 1)) +

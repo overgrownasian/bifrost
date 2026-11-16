@@ -1,0 +1,68 @@
+# File investigation
+
+## Plan
+
+1. Recognize files from structured Microsoft 365, Google Drive and endpoint evidence.
+   Prefer native document IDs; retain paths, names and the unchanged original logs.
+2. Add an Investigate file action to the user event inspector. Open the selected
+   file immediately from the investigator's cached evidence; retrieve broader
+   Adlumin history asynchronously using the original time window.
+3. Support standalone filename, document ID, full path and hash searches. Display
+   a file picker when multiple identities match. Never join files only by name.
+4. Present hosting/location, owners, creation evidence, sharing changes and people
+   observed accessing the file above the existing timeline and original-record inspector.
+5. Offer a separate, read-only current-permissions lookup through Microsoft Graph
+   or Google Drive. Keep audit observations and provider snapshots distinct.
+6. Verify identity collisions, renamed files, multi-file records, owner isolation,
+   failure/partial-result handling and the complete browser handoff.
+
+## Visual design
+
+Reuse the workspace's deep navy #081522, panel navy #102436, ice #e4f1f8,
+cyan #65d9f1 actions, muted #9bb0c1 and amber #f4bd69 sharing indicators.
+Bahnschrift headings and Segoe UI body text remain local. Everything is left aligned.
+
+    File name                         Hosting service
+    Full location / document ID
+    Owner             Created / first observed
+    Sharing and access evidence      Current provider permissions
+    [All] [Sharing] [Access] [Changes] [Deleted]
+    Investigation timeline           Event inspector
+
+Review: the document and its access history are the focus. Replace the generic
+connected-device diagram and activity chart on this page, preserve the compact
+toolbar, and avoid a large header or extra dashboard tiles. Details and long
+permission histories collapse; controls wrap on narrow screens.
+
+## Evidence boundaries
+
+Adlumin search uses bounded time windows and existing pagination/size limits.
+It does not establish that every historical log was collected. Creation time is
+reported only from explicit creation metadata/events or a provider response;
+first observed is separate. Sharing invitations, failed operations, grants,
+revocations, link scopes and actual accesses remain separate observations.
+Provider permissions show returned principals and groups, not expanded group
+membership or a guarantee of effective access under every conditional policy.
+
+## Data connections
+
+- Microsoft: the existing Graph connection, with Sites.Read.All application
+  permission and admin consent for site/library resolution and permission reads.
+  Selected-site grants can be provisioned instead by the organization. The app
+  resolves a recorded SharePoint/OneDrive URL within its document library, then
+  checks the returned native document ID before reading permissions. If a file
+  moved and its old path no longer resolves, current access stays unverified.
+- Google: enable the Drive API and configure GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH
+  (an absolute JSON key path outside the repository/deployment) and optionally
+  GOOGLE_DRIVE_DELEGATED_USER. For domain-wide delegation, authorize
+  https://www.googleapis.com/auth/drive.metadata.readonly for the service account's
+  client ID. The fixed delegated account must have access to the file. Google
+  sign-in credentials alone do not provide this data access.
+- Provider checks are user initiated, limited to 60 seconds and 1,000 returned
+  permission rows. Snapshots stay in the investigator-owned navigation cache and
+  display the check time. No file contents are retrieved or sharing changed.
+
+References: [Microsoft file permissions](https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions),
+[Microsoft site resolution](https://learn.microsoft.com/en-us/graph/api/site-getbypath),
+[Google permissions](https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list),
+[Google service accounts](https://developers.google.com/identity/protocols/oauth2/service-account).

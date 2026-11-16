@@ -36,6 +36,20 @@ internal static class InvestigationTypeChecks
         check(InvestigationSearch.Matches(mail, "sender@example.net", InvestigationKind.Email) && InvestigationSearch.Matches(mail, "target@example.com", InvestigationKind.Email) &&
             !InvestigationSearch.Matches(mail, "actor@example.com", InvestigationKind.Email) && !InvestigationSearch.Matches(mail, "get@example.com", InvestigationKind.Email),
             "email investigation matches participants without conflating actors or address substrings");
+        foreach (var accessType in new[] { "Bind", "Sync" })
+        {
+            var accessPayload = new { event_type = "office365_events", Operation = "MailItemsAccessed", Workload = "Exchange",
+                UserId = "target@example.com", MailboxOwnerUPN = "target@example.com", ClientIPAddress = "192.0.2.10",
+                OperationProperties = new[] { new { Name = "MailAccessType", Value = accessType } } };
+            var payload = JsonSerializer.Serialize(accessPayload);
+            foreach (var access in new[] { Event(accessPayload), Event(new { message_raw = payload }), Event(new { _source = new { content = payload } }) })
+                check(!InvestigationSearch.Matches(access, "target@example.com", InvestigationKind.Email) &&
+                    InvestigationSearch.Matches(access, "target@example.com", InvestigationKind.User) && InvestigationSearch.Matches(access, "192.0.2.10", InvestigationKind.IP),
+                    accessType + " mail access is excluded from email searches across flat and embedded records while user/IP evidence stays available");
+        }
+        check(!InvestigationSearch.Matches(Event(new { action = "mailitemsaccessed", MailboxOwnerUPN = "target@example.com" }), "target@example.com", InvestigationKind.Email) &&
+            InvestigationSearch.Matches(Event(new { Operation = "Send", Recipients = new[] { "target@example.com" }, Subject = "MailItemsAccessed report" }), "target@example.com", InvestigationKind.Email),
+            "mail-access exclusion recognizes the operation field without excluding email subjects that merely mention its name");
         var file = Event(new { filePath = @"C:\Reports\Monthly report.pdf", sha256 = new string('a', 64), description = "not-evidence.pdf" });
         check(InvestigationSearch.Matches(file, "Monthly report.pdf", InvestigationKind.File) && InvestigationSearch.Matches(file, new string('a', 64), InvestigationKind.File) &&
             !InvestigationSearch.Matches(file, "report.pdf", InvestigationKind.File) && !InvestigationSearch.Matches(file, "not-evidence.pdf", InvestigationKind.File),
@@ -57,14 +71,22 @@ internal static class InvestigationTypeChecks
         var service = new AdluminService(client, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", PaginationMode = "Scroll", Endpoints = ["endpoint_data"] }));
         var result = await service.SearchAsync("Monthly report.pdf", end.AddHours(-1), end, default, InvestigationKind.File);
         check(result.Events.Count == 1 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "Monthly", "live-service file search sends a safe prefilter and verifies the complete filename locally");
+        var mailResponse = JsonSerializer.Serialize(new { data = new[] { "MailItemsAccessed", "Send", "TIMailData" }.Select(operation => new {
+            Operation = operation, MailboxOwnerUPN = "target@example.com", Recipients = new[] { "target@example.com" }, timewritten = end.AddMinutes(-10).ToString("O") }), total_records = 3 });
+        using var mailClient = new HttpClient(new QueryHandler(mailResponse)) { BaseAddress = new("https://api.adlumin.com/v1/") };
+        var mailResult = await new AdluminService(mailClient, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }))
+            .SearchAsync("target@example.com", end.AddHours(-1), end, default, InvestigationKind.Email);
+        check(mailResult.Events.Count == 2 && mailResult.RecordsScanned == 3 && mailResult.Warnings.Count == 0 &&
+            mailResult.Events.All(e => e.Raw.GetProperty("Operation").GetString() != "MailItemsAccessed"),
+            "email results exclude mail access before counts, enrichment and caching while retaining send and mail-assessment records");
     }
-    private sealed class QueryHandler : HttpMessageHandler
+    private sealed class QueryHandler(string body = """{"data":[{"filePath":"C:\\Reports\\Monthly report.pdf"},{"fileName":"Monthly other.pdf"}],"total_records":2}""") : HttpMessageHandler
     {
         public Uri? Url;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Url = request.RequestUri;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"data":[{"filePath":"C:\\Reports\\Monthly report.pdf"},{"fileName":"Monthly other.pdf"}],"total_records":2}""") });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
     }
 }

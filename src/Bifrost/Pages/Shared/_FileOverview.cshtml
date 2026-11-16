@@ -1,0 +1,71 @@
+@model Bifrost.Pages.IndexModel
+@{
+var file = Model.SelectedFile!;
+var sharing = file.Observations.Where(item => item.Category == "sharing").ToArray();
+var accessing = file.Observations.Where(item => item.Category == "access").ToArray();
+var loadHistory = Model.Saved?.Origin != "File investigation";
+}
+<section class="panel file-overview" aria-labelledby="file-title">
+<div class="file-heading"><div>
+@if (Model.Files.Count > 1 && Model.Saved is { } navigation) {
+<a class="text-button" asp-page="/Index" asp-route-kind="file" asp-route-investigation="@navigation.Id">Back to files</a>
+}
+<h2 id="file-title">@file.Identity.Name</h2>
+</div><span class="file-host">@file.Identity.Provider</span></div>
+<p class="file-location">@(file.Identity.Location ?? file.Identity.Device ?? "Location not reported")</p>
+<dl class="file-facts">
+<div><dt>Owner reported in logs</dt><dd>@(file.Owners.Length > 0 ? string.Join("; ", file.Owners) : "Not reported")</dd></div>
+<div><dt>Created</dt><dd>@if (file.CreatedAt is { } created) { <time data-cache-time datetime="@created.ToString("O")">@created.ToString("u")</time> } else { <span>Not reported in loaded logs</span> }</dd></div>
+<div><dt>First observed in this window</dt><dd>@if (file.FirstSeen is { } first) { <time data-cache-time datetime="@first.ToString("O")">@first.ToString("u")</time> } else { <span>Unknown</span> }</dd></div>
+<div><dt>Document ID</dt><dd>@(file.Identity.DocumentId ?? file.Identity.Hash ?? "Not reported")</dd></div>
+</dl>
+@if (Model.Saved is { } saved && !Model.Result!.IsDemo) {
+<form method="post" asp-page="/FileEvidence" id="file-evidence-form" data-autoload="@(loadHistory ? "true" : "false")" class="file-actions">
+<input type="hidden" name="Investigation" value="@saved.Id" /><input type="hidden" name="FileKey" value="@file.Key" />
+<button type="submit" class="secondary-button">Refresh file logs</button><span id="file-evidence-status" role="status">@(loadHistory ? "Loading this file’s history across all users…" : "Adlumin evidence across all users in the selected window.")</span>
+</form>
+}
+<div class="file-access-columns">
+<section aria-labelledby="file-sharing-title">
+<h3 id="file-sharing-title">Sharing and access evidence</h3>
+<p class="file-note">@sharing.Length sharing records. Audit history does not establish current access.</p>
+@if (sharing.Length == 0) { <p>No sharing changes were found in the loaded records.</p> }
+else {
+<details class="file-sharing" open><summary>People, groups and links in sharing records</summary>
+<div class="file-table-scroll"><table><thead><tr><th>Person, group or link</th><th>Recorded change</th><th>Time / evidence</th></tr></thead><tbody>
+@foreach (var item in sharing.Take(100)) {
+<tr><td>@(item.AccessTarget ?? item.Visibility ?? "Target not reported")<small>@(item.Permission ?? item.Visibility)</small></td>
+<td>@(item.Failed ? "Failed: " : "")@(item.AccessChange ?? item.Action)<small>By @(item.Actor ?? "unknown actor")</small></td>
+<td><button type="button" class="text-button" data-file-event="@item.EventId">@if (item.Timestamp is { } time) { <time data-cache-time datetime="@time.ToString("O")">@time.ToString("u")</time> } else { <span>Inspect record</span> }</button></td></tr>
+}
+</tbody></table></div>
+@if (sharing.Length > 100) { <p>Showing the latest 100 sharing observations. Use the Sharing filter below for all loaded records.</p> }
+</details>
+}
+<details><summary>People observed accessing the file (@(accessing.Select(item => item.Actor).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Count()))</summary>
+<ul class="file-people">@foreach (var person in accessing.Where(item => item.Actor is not null).GroupBy(item => item.Actor!, StringComparer.OrdinalIgnoreCase)) {
+<li><span>@person.Key</span><span>@person.Count() access records@(person.Any(item => item.Failed) ? " (includes failures)" : "")</span></li>
+}</ul>
+@if (accessing.Length == 0) { <p>No access events found in this window.</p> }
+</details>
+</section>
+<section aria-labelledby="file-current-access-title"><h3 id="file-current-access-title">Current provider permissions</h3>
+<div id="file-access-content"><partial name="_FileAccess" model="@(Model.FileAccess ?? new FileAccessSnapshot("not-checked", file.Identity.Provider, DateTimeOffset.UtcNow, "Check the hosting provider for current file metadata and permissions.", []))" /></div>
+@if (Model.Saved is { } accessSaved && !Model.Result!.IsDemo && file.Identity.Provider is "Microsoft 365" or "Google Drive") {
+<form method="post" asp-page="/FileAccess" id="file-access-form" class="file-actions">
+<input type="hidden" name="Investigation" value="@accessSaved.Id" /><input type="hidden" name="FileKey" value="@file.Key" />
+<button type="submit" class="secondary-button">Check current access</button><span id="file-access-status" role="status"></span>
+</form>
+} else { <p class="file-note">Current permission lookup is available for Microsoft 365 and Google Drive files with a configured data connection.</p> }
+</section>
+</div>
+@if (file.Names.Length > 1) { <details><summary>Names observed (@file.Names.Length)</summary><ul>@foreach (var name in file.Names) { <li>@name</li> }</ul></details> }
+<p class="file-note">The timeline includes returned Adlumin records for this file in the selected time window. Original records remain available in the inspector.</p>
+<div class="file-filters" role="group" aria-label="Filter file activity">
+<button type="button" class="secondary-button" data-file-filter="" aria-pressed="true">All file events</button>
+@foreach (var (category, label) in new[] { ("sharing", "Sharing"), ("access", "Access"), ("changes", "Changes"), ("created", "Creation"), ("deleted", "Deletion") }) {
+<button type="button" class="secondary-button" data-file-filter="@category" aria-pressed="false">@label <span>@file.Observations.Where(item => item.Category == category).Select(item => item.EventId).Distinct().Count()</span></button>
+}
+</div>
+<script type="application/json" id="file-event-categories">@Html.Raw(Model.FileCategoriesJson)</script>
+</section>

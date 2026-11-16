@@ -8,16 +8,16 @@ using Microsoft.Extensions.Options;
 
 namespace Bifrost.Services;
 
-public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> configuration)
+public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> configuration, IConfiguration? appConfiguration = null)
 {
     public const int MaxRecords = 5000;
     public const long MaxEvidenceBytes = 32 * 1024 * 1024;
     private readonly AdluminOptions options = configuration.Value;
 
-    public async Task<InvestigationResult> SearchAsync(string account, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken, InvestigationKind kind = InvestigationKind.User)
+    public async Task<InvestigationResult> SearchAsync(string account, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken, InvestigationKind kind = InvestigationKind.User, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
-        if (InvestigationSearch.ValidationError(account, kind) is { } error) throw new ArgumentException(error, nameof(account));
-        var providerQuery = InvestigationSearch.ProviderQuery(account, kind);
+        if (InvestigationSearch.ValidationError(account, kind, emailField) is { } error) throw new ArgumentException(error, nameof(account));
+        var providerQuery = InvestigationSearch.ProviderQuery(account, kind, emailField);
         var events = new List<SecurityEvent>();
         var warnings = new List<string>();
         var scanned = 0;
@@ -69,10 +69,10 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                     {
                         scanned++;
                         received++;
-                        var item = EventNormalizer.Normalize(raw, endpoint, options.Fields);
+                        var item = EventNormalizer.Normalize(raw, endpoint, options.Fields, appConfiguration?["AzureAd:ClientId"]);
                         if (!seenRecords.Add(item.Id)) continue;
                         added++;
-                        if (InvestigationSearch.Matches(item, account, kind) &&
+                        if (InvestigationSearch.Matches(item, account, kind, emailField) &&
                             (item.Timestamp is null || item.Timestamp >= start && item.Timestamp <= end))
                         {
                             var recordBytes = Encoding.UTF8.GetByteCount(raw.GetRawText());
@@ -136,7 +136,7 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
         }
         if (events.Any(e => e.Timestamp is null))
             warnings.Add("Some records have no mapped timestamp. They appear at the end and are excluded from the activity chart.");
-        return new(account, start, end, false, events.DistinctBy(e => e.Id).OrderByDescending(e => e.Timestamp).ToArray(), warnings, scanned);
+        return new(account, start, end, false, EntraApplicationNames.Enrich(events.DistinctBy(e => e.Id).OrderByDescending(e => e.Timestamp).ToArray()), warnings, scanned);
     }
 
     private async Task<JsonDocument> RequestAsync(string url, bool continuation, CancellationToken cancellationToken)

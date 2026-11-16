@@ -10,6 +10,20 @@ internal static class Microsoft365Checks
             JsonSerializer.SerializeToElement(new { event_type = "office365_events", parser, username = "target@example.com",
                 timewritten = "2026-11-12T12:30:00Z", message_raw = JsonSerializer.Serialize(payload) }), "endpoint_data", new());
         string? Fact(SecurityEvent item, string label) => item.Facts.SingleOrDefault(f => f.Label == label)?.Value;
+        var riskyUser = EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "office365_events", parser = "azure_risky_events",
+            username = "Morgan, Alex", userPrincipalName = "alex@example.com", source_ip_address = "2.27.161.96" }), "endpoint_data", new());
+        var embeddedRisk = Normalize(new { userPrincipalName = "alex@example.com", userDisplayName = "Morgan, Alex" }, "azure_risky_events");
+        check(riskyUser.Account == "alex@example.com" && embeddedRisk.Account == riskyUser.Account &&
+            Fact(riskyUser, "Account label from Adlumin") == "Morgan, Alex" && riskyUser.Raw.GetProperty("username").GetString() == "Morgan, Alex",
+            "risk records use the explicit UPN shared with sign-ins while preserving the original display label");
+        var nameOnlyRisk = Normalize(new { userDisplayName = "Morgan, Alex" }, "azure_risky_events");
+        check(nameOnlyRisk.Account == "target@example.com", "a display name without a UPN does not invent an account alias");
+        var syntheticHost = EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "office365_events", parser = "azure_auditlogs_signins",
+            hostname = "Ios 18.7.0 Mobile Safari 18.7 login user:alex@example.com", username = "alex@example.com",
+            message_raw = JsonSerializer.Serialize(new { userPrincipalName = "alex@example.com", status = new { errorCode = 53003 },
+                deviceDetail = new { displayName = "", browser = "Mobile Safari 18.7", operatingSystem = "Ios 18.7.0" } }) }), "endpoint_data", new());
+        check(syntheticHost.Account == riskyUser.Account && syntheticHost.Devices.Count == 0 && Fact(syntheticHost, "Browser") == "Mobile Safari 18.7" &&
+            Fact(syntheticHost, "Operating system") == "Ios 18.7.0", "collector-generated sign-in hostnames remain client context rather than device identities");
         var success = Normalize(new
         {
             createdDateTime = "2026-11-12T12:00:00Z", appDisplayName = "Helpdesk SSO", resourceDisplayName = "Microsoft Graph",
@@ -92,9 +106,78 @@ internal static class Microsoft365Checks
         check(mail.Account == "delegate@example.com" && Fact(mail, "Mailbox owner") == "owner@example.com" &&
             Fact(mail, "External access") == "No" && Fact(mail, "Logon type") == "2", "Exchange audits distinguish the actor from the mailbox owner and preserve false flags");
         var auditLogin = Normalize(new { Operation = "UserLoginFailed", ResultStatus = "Succeeded", ClientIP = "not-an-ip" }, "office365");
-        check(auditLogin.Title == "User sign-in failure recorded" && auditLogin.Ips.Count == 0 && auditLogin.Account is null &&
+        check(auditLogin.Title == "Sign-in unsuccessful" && auditLogin.Ips.Count == 0 && auditLogin.Account is null &&
             auditLogin.Interpretation.Contains("does not by itself establish a successful authentication"),
             "unified audit operation result is not treated as authentication success");
+
+        var stsPayload = new {
+            CreationTime = "2026-11-13T18:52:50", Id = "native-audit-id", RecordType = 15, Workload = "AzureActiveDirectory",
+            Operation = "UserLoginFailed", ResultStatus = "Success", UserId = "alex@example.com", ClientIP = "2.27.161.96",
+            ObjectId = "00000003-0000-0000-c000-000000000000", ApplicationId = "11111111-2222-3333-4444-555555555555",
+            ErrorNumber = "53003", LogonError = "BlockedByConditionalAccess", InterSystemsId = "cross-service-id", IntraSystemId = "intra-system-id",
+            ExtendedProperties = new[] { new { Name = "ResultStatusDetail", Value = "Success" }, new { Name = "UserAgent", Value = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" },
+                new { Name = "UserAuthenticationMethod", Value = "16" }, new { Name = "RequestType", Value = "Login:login" } },
+            DeviceProperties = new[] { new { Name = "OS", Value = "Ios 18.7.0" }, new { Name = "BrowserType", Value = "WebKit" },
+                new { Name = "IsCompliant", Value = "False" }, new { Name = "IsCompliantAndManaged", Value = "False" }, new { Name = "SessionId", Value = "session-id" } }
+        };
+        var sts = Normalize(stsPayload, "azure_office365");
+        check(sts.Title == "Sign-in blocked by Conditional Access" && sts.Summary.StartsWith("Resource: Microsoft Graph.") && Fact(sts, "Error code") == "53003" &&
+            Fact(sts, "Sign-in result") == "Blocked by Conditional Access" && Fact(sts, "Failure reason")!.Contains("token issuance") && !sts.Summary.Contains("Success"),
+            "STS Conditional Access failure outranks HTTP/audit Success in the title and summary");
+        check(Fact(sts, "Audit operation result (not sign-in outcome)") == "Success" && Fact(sts, "Audit result detail (reported)") == "Success" &&
+            Fact(sts, "Logon error (reported)") == "BlockedByConditionalAccess" && Fact(sts, "Conditional Access")!.Contains("policy name not included"),
+            "STS audit statuses remain inspectable without inventing a blocking policy");
+        check(Fact(sts, "Operating system") == "Ios 18.7.0" && Fact(sts, "Browser") == "WebKit" &&
+            Fact(sts, "Device compliant (reported)") == "No" && Fact(sts, "Device compliant and managed (reported)") == "No" &&
+            Fact(sts, "Device managed (reported)") is null && Fact(sts, "Device ID") is null && sts.Devices.Count == 0 && sts.Summary.Contains("Ios 18.7.0 / WebKit"),
+            "STS device name-value arrays enrich client context without inventing a device identity or inferring unmanaged from a combined false flag");
+        check(Fact(sts, "Application ID") == stsPayload.ApplicationId && Fact(sts, "Application") == "Name not reported" &&
+            Fact(sts, "Resource") == "Microsoft Graph" && Fact(sts, "Resource ID") == stsPayload.ObjectId,
+            "STS requesting application stays separate from the known Microsoft Graph resource");
+        const string localAppId = "11111111-2222-3333-4444-555555555555";
+        var localLoginRaw = JsonSerializer.SerializeToElement(new { event_type = "office365_events", Operation = "UserLoggedIn", ErrorNumber = "0",
+            ApplicationId = localAppId, ObjectId = "00000003-0000-0000-c000-000000000000", UserId = "alex@example.com" });
+        var localLogin = EventNormalizer.Normalize(localLoginRaw, "endpoint_data", new(), localAppId);
+        check(localLogin.Title == "Sign-in succeeded: Bifrost" && localLogin.Summary.StartsWith("Resource: Microsoft Graph.") &&
+            Fact(localLogin, "Application") == "Bifrost" && Fact(localLogin, "Resource") == "Microsoft Graph" &&
+            localLogin.Raw.GetRawText() == localLoginRaw.GetRawText(), "the configured application ID identifies Bifrost while Graph remains a separate resource and raw evidence stays unchanged");
+        foreach (var configuredId in new[] { null, "invalid", "00000003-0000-0000-c000-000000000000" })
+            check(EventNormalizer.Normalize(localLoginRaw, "endpoint_data", new(), configuredId).Title == "Sign-in succeeded",
+                "an unknown client is not named Bifrost or Microsoft Graph from its resource ID");
+        var namedLogin = Normalize(new { Operation = "UserLoggedIn", ErrorNumber = "0", ApplicationDisplayName = "Staff Portal",
+            ObjectId = "00000003-0000-0000-c000-000000000000" }, "azure_office365");
+        check(namedLogin.Title == "Sign-in succeeded: Staff Portal" && namedLogin.Summary.StartsWith("Resource: Microsoft Graph."),
+            "reported application names take the title while resource names remain in the summary");
+        check(Fact(sts, "Authentication method code (reported)") == "16" && Fact(sts, "Request type") == "Login:login" &&
+            Fact(sts, "User agent")!.Contains("iPhone") && Fact(sts, "Session ID") == "session-id" && Fact(sts, "Inter-system ID") == "cross-service-id" &&
+            Fact(sts, "Intra-system ID") == "intra-system-id", "STS extended properties and correlation context remain available without guessing authentication method enums");
+        check(sts.IsAuthentication && sts.SignInId is null && sts.BehaviorId == "native-audit-id" &&
+            sts.SourceIps.SequenceEqual(new[] { "2.27.161.96" }) && sts.Account == "alex@example.com" && !sts.IsDetection &&
+            sts.Timestamp == DateTimeOffset.Parse("2026-11-13T18:52:50Z") && sts.Raw.GetProperty("message_raw").GetString() == JsonSerializer.Serialize(stsPayload),
+            "STS enrichment preserves original evidence, actor, time, authentication filtering and native audit identity without conflating Graph IDs");
+        var stsSuccess = Normalize(new { RecordType = 15, Operation = "UserLoggedIn", ErrorCode = 0, ResultStatus = "Success", LogonError = "None",
+            Id = "audit-record-id", DeviceProperties = new object[] { new { Name = "DisplayName", Value = "LAPTOP-01" }, new { Name = "Id", Value = "device-id" }, new { Name = "IsManaged", Value = true }, new { Name = "DeviceTrustType", Value = 2 } } }, "azure_office365");
+        check(stsSuccess.Title == "Sign-in succeeded" && Fact(stsSuccess, "Failure reason") is null && stsSuccess.Devices.Single() == "LAPTOP-01" &&
+            Fact(stsSuccess, "Device ID") == "device-id" && Fact(stsSuccess, "Device managed (reported)") == "Yes" && Fact(stsSuccess, "Device join type (reported)") == "Hybrid Microsoft Entra joined",
+            "successful STS records support numeric codes and typed device properties");
+        var stsPending = Normalize(new { Operation = "UserLoginFailed", ErrorNumber = "70016", LogonError = "AuthorizationPending" }, "azure_office365");
+        check(stsPending.Title == "Sign-in authorization pending" && Fact(stsPending, "Failure reason") is null && Fact(stsPending, "Status detail")!.Contains("final outcome"),
+            "STS authorization pending is kept separate from a final failed sign-in");
+        var stsFailedZero = Normalize(new { Operation = "UserLoginFailed", ErrorNumber = 0, ResultStatus = "Success" }, "azure_office365");
+        var stsConflictingSuccess = Normalize(new { Operation = "UserLoggedIn", ErrorNumber = 53003, ResultStatus = "Success" }, "azure_office365");
+        check(stsFailedZero.Title == "Sign-in unsuccessful" && stsConflictingSuccess.Title == "Sign-in blocked by Conditional Access",
+            "explicit failure evidence prevents contradictory STS fields from producing a success label");
+        var stsOther = Normalize(new { Operation = "UserLoginFailed", ErrorCode = "50126", LogonError = "InvalidUserNameOrPassword", ObjectId = "unknown-resource" }, "azure_office365");
+        check(Fact(stsOther, "Failure reason") == "InvalidUserNameOrPassword" && Fact(stsOther, "Resource") is null && Fact(stsOther, "Resource ID") == "unknown-resource",
+            "other STS failure reasons are retained and unknown resource IDs are not guessed");
+        var stsUnknown = Normalize(new { RecordType = 15, ResultStatus = "Success", ErrorNumber = "invalid", DeviceProperties = "malformed", ExtendedProperties = new object[] { new { Name = "UserAgent", Value = new { nested = "not text" } } } }, "azure_office365");
+        check(stsUnknown.Title == "Sign-in result unknown" && stsUnknown.IsAuthentication && Fact(stsUnknown, "Browser") is null && Fact(stsUnknown, "User agent") is null,
+            "missing STS outcome and malformed properties stay unknown despite an audit Success status");
+        var stsFlat = EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "office365_events", action = "UserLoginFailed", ErrorNumber = 53003,
+            OS = "Windows 11", BrowserType = "Edge", IsCompliant = false, UserAuthenticationMethod = 16, RequestType = "Login:login" }), "endpoint_data", new());
+        check(stsFlat.IsAuthentication && stsFlat.Title == "Sign-in blocked by Conditional Access" && Fact(stsFlat, "Operating system") == "Windows 11" &&
+            Fact(stsFlat, "Device compliant (reported)") == "No" && Fact(stsFlat, "Authentication method code (reported)") == "16",
+            "flattened Adlumin STS fields use the same enrichment as embedded audit records");
 
         var emailThreat = Normalize(new { Operation = "TIMailData", Workload = "ThreatIntelligence", UserId = "ThreatIntel",
             Verdict = "Phish", Subject = "Example subject", DeliveryAction = "Delivered", LatestDeliveryLocation = "Inbox",

@@ -154,7 +154,7 @@ public static partial class FirewallNormalizer
     private static string? NonNegative(string? value) => ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number.ToString(CultureInfo.InvariantCulture) : null;
     private static string Endpoint(string? ip, string? port) => ip is null ? "Unknown IP" : (ip.Contains(':') && port is not null ? "[" + ip + "]" : ip) + (port is null ? "" : ":" + port);
 
-    private static (string[] Header, Dictionary<string, string> Fields)? ReadCef(string? message)
+    internal static (string[] Header, Dictionary<string, string> Fields)? ReadCef(string? message)
     {
         if (message is null || message.Length > 1024 * 1024) return null;
         var start = message.IndexOf("CEF:", StringComparison.Ordinal);
@@ -201,7 +201,7 @@ public static partial class FirewallNormalizer
         return text.ToString().Trim();
     }
 
-    [GeneratedRegex(@"(?:^|\s)([A-Za-z][A-Za-z0-9_.]{0,127})=", RegexOptions.NonBacktracking)]
+    [GeneratedRegex(@"(?:^|\s)([A-Za-z][A-Za-z0-9_.-]{0,127})=", RegexOptions.NonBacktracking)]
     private static partial Regex ExtensionKeys();
     [GeneratedRegex(@"\s+", RegexOptions.NonBacktracking)]
     private static partial Regex Whitespace();

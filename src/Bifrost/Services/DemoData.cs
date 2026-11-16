@@ -5,7 +5,7 @@ namespace Bifrost.Services;
 
 public static class DemoData
 {
-    public static InvestigationResult Search(string account, DateTimeOffset start, DateTimeOffset end, InvestigationKind kind = InvestigationKind.User)
+    public static InvestigationResult Search(string account, DateTimeOffset start, DateTimeOffset end, InvestigationKind kind = InvestigationKind.User, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
         var samples = new (double Hours, string Title, string Summary, string Severity, string Source, string Device, string Ip)[]
         {
@@ -68,12 +68,14 @@ public static class DemoData
                     Subject = "Quarterly report review", InternetMessageId = "<sample-access@example.com>", SizeInBytes = 176946 } } } }
             }), "endpoint_data", new()));
         if (kind == InvestigationKind.Email)
-            events.Add(EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new {
-                demo = true, event_type = "office365_events", timewritten = end.AddMinutes(-30),
-                Operation = "TIMailData", Workload = "ThreatIntelligence", Subject = "Sample invoice review",
-                P1Sender = "sender@example.net", Recipients = new[] { "alex.morgan@example.com" },
-                NetworkMessageId = "sample-message-001", Verdict = "Phish", DeliveryAction = "Blocked", SenderIp = "203.0.113.84"
-            }), "endpoint_data", new()));
+            foreach (var index in Enumerable.Range(0, 4))
+                events.Add(EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new {
+                    demo = true, event_type = "office365_events", Id = "sample-email-" + index, timewritten = end.AddMinutes(-30 - index * 10),
+                    Operation = "TIMailData", Workload = "ThreatIntelligence", Subject = index == 3 ? "Sample invoice follow-up" : "Sample invoice review",
+                    P1Sender = "sender@example.net", Recipients = new[] { index == 1 ? "casey@example.com" : "alex.morgan@example.com" },
+                    NetworkMessageId = index < 2 ? "sample-message-001" : index == 2 ? "sample-message-002" : null,
+                    Verdict = index < 2 ? "Phish" : "None", DeliveryAction = index < 2 ? "Blocked" : "Delivered", SenderIp = "203.0.113.84"
+                }), "endpoint_data", new()));
         if (kind == InvestigationKind.File)
             events.Add(EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new {
                 demo = true, event_type = "office365_events", timewritten = end.AddMinutes(-45),
@@ -81,6 +83,6 @@ public static class DemoData
                 ObjectId = "https://example.com/documents/report.pdf", UserId = "alex.morgan@example.com",
                 ClientIP = "203.0.113.84", source_host = "FIELD-LT-042"
             }), "endpoint_data", new()));
-        return new(account, start, end, true, events.Where(e => e.Timestamp >= start && InvestigationSearch.Matches(e, account, kind)).ToArray(), [], events.Count);
+        return new(account, start, end, true, events.Where(e => e.Timestamp >= start && InvestigationSearch.Matches(e, account, kind, emailField)).ToArray(), [], events.Count);
     }
 }

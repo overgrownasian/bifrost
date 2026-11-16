@@ -21,3 +21,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
     sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bundle 'manifest.json') -Encoding UTF8
 & (Join-Path $PSScriptRoot 'Test-Package.ps1') -PackageDirectory $bundle -ExpectedCommit $Commit
+foreach ($script in 'Install-Bifrost.ps1','Deploy-Iis.ps1','Test-Package.ps1','iis.settings.example.json','INSTALL.txt') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $bundle
+}

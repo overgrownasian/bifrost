@@ -1,5 +1,16 @@
 # BIFROST design direction
 
+iboss enrichment reuses the existing investigation layout: left-aligned action
+and destination in the timeline, followed by user, method, categories and policy
+group; ordered request/client/traffic/security facts in the inspector. Keep navy
+#0d1e2d panels, ice #e4f1f8 text, muted #9bb0c1 context, cyan #65d9f1 controls
+and amber #f4bd69 warnings, with Segoe UI body text and Bahnschrift headings.
+Review: the request is the evidence, so no new dashboard or large header is needed.
+An allowed connection must not be presented as verified human browsing or safety.
+Web Browsing uses the same compact count/button row as the other User Behavior
+filters, immediately after Authentications. Existing timeline action titles carry
+allowed/blocked/request outcomes; no extra panel or header is needed.
+
 Apple Private Relay is network context. Add a short lavender #c4bbff label on
 navy #0d1e2d beside matched IPs in Connected evidence, timeline rows and the
 inspector; retain cyan #65d9f1 actions, ice #e4f1f8 text and amber #f4bd69 threat
@@ -449,3 +460,151 @@ Save network ranges. Names appear before provider context in IP details.
 Review: distinguish the name from ownership; the most specific CIDR wins,
 and External names must retain outside-network highlighting. Use text, not color
 alone, for classification. Preserve existing ranges without automatic renaming.
+## Evidence locker
+
+Keep the existing navy surfaces, cyan evidence references, amber investigator
+notes, Segoe UI text and Bahnschrift headings. Use a compact case header with
+Print / PDF and ZIP export beside the title; put settings in a disclosure.
+
+The workbench pairs an ordered narrative on the left with the chronological
+evidence timeline on the right. Stable E1/E2 references link findings to records;
+event time remains independent of story order. Original JSON, capture provenance
+and edit controls stay in disclosures so the story and observed actions dominate.
+On narrow screens the two columns stack. A small Save to case dialog works from
+the existing inspector and Graph evidence views without replacing investigations.
+
+Review: private/sharing state is explicit, annotation is visually separate from
+source content, evidence numbers remain stable, and the print view uses white
+paper with local time-zone labels. No dashboard cards or new visual theme.
+
+## Users connected to an investigated IP
+
+Reuse navy #081522 / #0d1e2d, cyan #65d9f1 devices, teal #69d8bd IPs and amber
+#f4bd69 reputation warnings. Lavender #c0b4f7 identifies users/accounts. Keep
+Segoe UI labels and Bahnschrift headings, with left-aligned node text.
+
+    Users / accounts  →  Investigated IP  ←  Devices
+    All related entities: users, devices, other IP addresses
+
+Review: this changes the relationships shown, not the workspace's visual language.
+Keep four nodes per side and expand the full set below. Counts and user selection
+follow the same record associations and outside-network scope. A recorded account
+association does not establish IP ownership; retain the co-occurrence caption.
+
+## Email search and message selection
+
+Keep the investigation palette: navy #081522 and #0d1e2d surfaces, cyan #65d9f1
+actions, teal #69d8bd evidence, amber #f4bd69 detections. Keep Segoe UI body text
+and Bahnschrift headings. Use a compact, left-aligned message list, with subject
+as the link and sender/recipient context beneath it; time and evidence count align
+in narrow columns. On mobile the same rows stack without horizontal scrolling.
+
+    Search by [Sender / Recipient / Subject] [Value] [Time range] [Find emails]
+    Subject and sender                       Recipients    Latest evidence
+    Select message → [Back to emails] → Message context + timeline / inspector
+
+Review: a mailbox-style list serves the analyst's selection task. Reuse existing
+timeline controls only after selection. Do not add another dashboard or infer
+message identity from subject text. Keep MailItemsAccessed excluded and label
+missing identifiers and incomplete evidence explicitly.
+
+## Selected email summary
+
+Retain navy #081522/#0d1e2d, cyan #65d9f1 actions, teal #69d8bd passes,
+amber #f4bd69 failures or mixed results, and muted #a2bacb unknowns. Keep Segoe
+UI body text and Bahnschrift headings. Replace the long metadata list with a
+left-aligned summary: authentication results first, recipients and click accounts
+below, with identifiers in a disclosure. Stack the two evidence lists on mobile.
+
+    Back to emails / Subject / From
+    SPF [result]   DKIM [result]   DMARC [result]
+    Recipients + delivery status | Clicking account / URL / action / local time
+    [Message identifiers]       [Summary coverage / refresh]
+
+Review: these are message-specific evidence lists, not generic metric cards.
+Keep counts secondary to names. Never label an unconfirmed recipient delivered,
+a blocked click opened, or a missing authentication result passed. Load Graph
+details asynchronously so the existing timeline remains usable, and preserve the
+cached summary when navigating back to the same message.
+
+## Email connected evidence
+
+Reuse navy #081522/#0d1e2d surfaces, cyan #65d9f1 message relationships,
+teal #69d8bd reported delivery, amber #f4bd69 blocked or mixed evidence,
+and muted #a2bacb unknowns. Keep Segoe UI body and Bahnschrift headings.
+Replace the email's device/IP diagram and duplicate summary lists with one
+left-aligned, three-column people view beneath the authentication results:
+
+    Connected evidence / People associated with this message
+    Reported senders       Recipients             Accounts clicking links
+    address               address + delivery     account + actions / count
+                                                 expand for URLs and times
+
+Stack these roles on mobile; scroll long lists within each role. Native
+disclosures keep click details available without adding a modal. Repeated
+addresses merge within a role, but an account may legitimately have several roles.
+
+Review: independent role columns avoid implying that every recipient received
+the message or every clicking account was an original recipient. Sender addresses
+are reported metadata, not verified authors. The view belongs to the message
+summary and refreshes with it; timeline filters below do not alter its scope.
+This replaces the old email graph rather than adding another duplicate panel.
+
+## Sign-in attempts with multiple original logs
+
+Retain navy #081522/#0d1e2d, cyan #65d9f1 selection, teal #69d8bd activity,
+amber #f4bd69 warnings, Segoe UI text and Bahnschrift headings. Keep one timeline
+row per exactly matched native attempt and account, with a small original-log
+count in the existing metadata line. Reuse the inspector's source selector:
+
+    Sign-in attempt / 2 original logs → Original log [Entra sign-in / audit]
+                                       Evidence | Raw record
+
+Review: source choices must distinguish two records from the same Adlumin feed.
+Changing the selection changes the details and original JSON together. Preserve
+each record's own outcome, and keep Save to case attached to every original.
+No new panels or layout changes; native controls retain mobile and keyboard use.
+
+## Email investigation from an inspected event
+
+Keep navy #081522/#0d1e2d, cyan #65d9f1, muted #8aa3b6 and text #e6f0f6;
+reuse Segoe UI body text and Bahnschrift headings. Place a labeled secondary
+action beside Save to case, left aligned and wrapping on narrow screens:
+
+    Event title and summary
+    [Save to case] [Investigate email]
+    Evidence | Raw record
+
+The action opens the existing compact dialog treatment with a native selector:
+subject, sender, or recipient from the selected original record. Preserve the
+investigation's exact time window and open the email results list. Hide the
+action when the record supplies no usable email search metadata.
+
+Review: a title link would conceal navigation behind evidence text; an explicit
+action belongs beside Save to case and preserves the compact inspector. The
+dialog resolves multiple possible addresses without guessing that the actor is
+the sender. Reuse existing colors, focus treatment and modal spacing; no new
+decorative elements or always-visible metadata panel.
+
+## Common log enrichment
+
+Direct email navigation reuses the existing cyan secondary inspector action,
+navy panels, Segoe UI text and selected-message view. A message ID opens that
+message immediately from loaded evidence; its existing summary lookup adds
+recipients, clicks and authentication. The search dialog remains for events
+without a usable ID. Ambiguous IDs show the matching messages for selection.
+Review: no additional panels or confirmation step; retain the exact time window
+and make the loading state explicit on the clicked action.
+
+Retain the existing navy #081522/#0d1e2d, cyan #65d9f1, teal #69d8bd,
+amber #f4bd69 and text #e6f0f6, with Segoe UI body text and Bahnschrift headings.
+Use the current left-aligned timeline and inspector: readable native action/title,
+one concise summary, then labeled evidence facts and the original record tab.
+
+    Timeline: action / file or risk / actor and application context
+    Inspector: provider facts / detection provenance / original JSON
+
+Review: the missing information is in provider fields, not layout. Reuse the
+existing facts table and local-time rendering, avoid more panels or header height,
+and keep risk assessments, detection metadata and actual activity outcomes distinct.
+Check the dense risk/file details in the existing inspector at desktop and mobile.

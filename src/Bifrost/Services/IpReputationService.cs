@@ -11,7 +11,7 @@ public sealed class IpReputationService
 {
     public const int MaxBytes = 5 * 1024 * 1024;
     private const int MaxEntries = 250000;
-    private enum Format { Spamhaus, Addresses, Ipsum, Firehol }
+    private enum Format { Spamhaus, Addresses, Ipsum, Firehol, Networks, TweetFeed }
     private sealed record Feed(string Id, string Name, string Url, string SourceUrl, string Description, Format Format,
         AddressFamily? Family, TimeSpan Interval, TimeSpan MaxAge);
     private static readonly Feed[] Catalog = [
@@ -24,10 +24,20 @@ public sealed class IpReputationService
         new("ipsum", "IPsum (level 3)", "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt", "https://github.com/stamparm/ipsum",
             "IP addresses reported by at least three of IPsum's aggregated lists. May overlap other enabled sources.", Format.Ipsum, null, TimeSpan.FromHours(6), TimeSpan.FromHours(48)),
         new("firehol", "FireHOL Level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", "https://iplists.firehol.org/firehol_level1.html",
-            "Aggregates DROP, DShield, Feodo and fullbogons. Includes unallocated space; a match is not necessarily observed abuse. Private addresses are excluded from reputation checks.", Format.Firehol, AddressFamily.InterNetwork, TimeSpan.FromHours(1), TimeSpan.FromHours(48))
+            "Aggregates DROP, DShield, Feodo and fullbogons. Includes unallocated space; a match is not necessarily observed abuse. Private addresses are excluded from reputation checks.", Format.Firehol, AddressFamily.InterNetwork, TimeSpan.FromHours(1), TimeSpan.FromHours(48)),
+        new("x4b-vpn-v4", "X4B VPN IPv4", "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/vpn/ipv4.txt", "https://github.com/X4BNet/lists_vpn",
+            "VPN provider network range. Infrastructure classification, not evidence of malicious activity.", Format.Networks, AddressFamily.InterNetwork, TimeSpan.FromHours(24), TimeSpan.FromHours(48)),
+        new("x4b-vpn-v6", "X4B VPN IPv6", "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/vpn/ipv6.txt", "https://github.com/X4BNet/lists_vpn",
+            "VPN provider network range. Infrastructure classification, not evidence of malicious activity.", Format.Networks, AddressFamily.InterNetworkV6, TimeSpan.FromHours(24), TimeSpan.FromHours(48)),
+        new("x4b-datacenter-v4", "X4B Datacenter IPv4", "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/datacenter/ipv4.txt", "https://github.com/X4BNet/lists_vpn",
+            "Datacenter or hosting network range. Infrastructure classification, not evidence of malicious activity.", Format.Networks, AddressFamily.InterNetwork, TimeSpan.FromHours(24), TimeSpan.FromHours(48)),
+        new("x4b-datacenter-v6", "X4B Datacenter IPv6", "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/datacenter/ipv6.txt", "https://github.com/X4BNet/lists_vpn",
+            "Datacenter or hosting network range. Infrastructure classification, not evidence of malicious activity.", Format.Networks, AddressFamily.InterNetworkV6, TimeSpan.FromHours(24), TimeSpan.FromHours(48)),
+        new("tweetfeed", "TweetFeed IPs", "https://api.tweetfeed.live/v1/blocklist/ips.txt", "https://github.com/0xDanielLopez/TweetFeed",
+            "IP indicators shared by the security community in TweetFeed's 30-day blocklist. Reports require investigation and can include shared infrastructure.", Format.TweetFeed, null, TimeSpan.FromMinutes(30), TimeSpan.FromHours(6))
     ];
     private sealed record Download(string Body, DateTimeOffset DownloadedAt, DateTimeOffset? LastModified);
-    private sealed record Snapshot(Download Download, DateTimeOffset PublishedAt, string Attribution, IPNetwork[] Networks, HashSet<string> Addresses)
+    private sealed record Snapshot(Download Download, DateTimeOffset? PublishedAt, string Attribution, IPNetwork[] Networks, HashSet<string> Addresses)
     { public int Count => Networks.Length + Addresses.Count; }
     private sealed record State(Feed Feed, Snapshot? Snapshot = null, DateTimeOffset? AttemptedAt = null, string? Error = null);
     private readonly IHttpClientFactory clients;
@@ -56,7 +66,8 @@ public sealed class IpReputationService
 
     private bool Enabled(Feed feed) => options.Enabled && (feed.Format switch {
         Format.Spamhaus => options.Spamhaus, Format.Addresses => options.BlocklistDe, Format.Ipsum => options.Ipsum,
-        Format.Firehol => options.Firehol, _ => false });
+        Format.Firehol => options.Firehol, Format.Networks => feed.Id.StartsWith("x4b-vpn-", StringComparison.Ordinal) ? options.X4BVpn : options.X4BDatacenter,
+        Format.TweetFeed => options.TweetFeed, _ => false });
     private static bool Stale(State state, DateTimeOffset now) => state.Snapshot is not { } snapshot ||
         now - snapshot.PublishedAt > state.Feed.MaxAge || now - snapshot.Download.DownloadedAt > state.Feed.MaxAge;
     public IReadOnlyList<ReputationFeed> Feeds => Volatile.Read(ref current).Select(state => Describe(state, DateTimeOffset.UtcNow)).ToArray();
@@ -72,7 +83,8 @@ public sealed class IpReputationService
             foreach (var previous in Volatile.Read(ref current))
             {
                 var now = DateTimeOffset.UtcNow;
-                if (!Enabled(previous.Feed) || now - previous.AttemptedAt < (requested ? TimeSpan.FromMinutes(5) : previous.Feed.Interval)) continue;
+                var interval = requested ? TimeSpan.FromMinutes(previous.Feed.Format == Format.TweetFeed ? 15 : 5) : previous.Feed.Interval;
+                if (!Enabled(previous.Feed) || now - previous.AttemptedAt < interval) continue;
                 State next;
                 try
                 {
@@ -117,12 +129,19 @@ public sealed class IpReputationService
             if (feed.Format != Format.Spamhaus)
             {
                 var value = line.Trim();
-                if (feed.Format is Format.Ipsum or Format.Firehol && value.StartsWith('#'))
+                if (feed.Format is Format.Ipsum or Format.Firehol or Format.Networks or Format.TweetFeed && value.StartsWith('#'))
                 {
                     if (feed.Format == Format.Ipsum && value.StartsWith("# Last update:", StringComparison.Ordinal))
                         published = SourceDate(value[14..]);
                     if (feed.Format == Format.Firehol && value.StartsWith("# Source File Date:", StringComparison.Ordinal))
                         published = DateTimeOffset.ParseExact(value[19..].Trim(), "ddd MMM d HH:mm:ss 'UTC' yyyy", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+                    if (feed.Format == Format.TweetFeed && value.StartsWith("# Updated:", StringComparison.Ordinal))
+                        published = SourceDate(value[10..]);
+                    if (feed.Format == Format.TweetFeed && value.StartsWith("# Entries:", StringComparison.Ordinal))
+                    {
+                        if (!int.TryParse(value[10..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var total) || total > MaxEntries) throw new FormatException();
+                        expectedCount = total;
+                    }
                     continue;
                 }
                 var count = 1;
@@ -132,9 +151,10 @@ public sealed class IpReputationService
                     if (parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1) throw new FormatException();
                     value = parts[0];
                 }
-                if (feed.Format == Format.Firehol && value.Contains('/'))
+                if (feed.Format is Format.Firehol or Format.Networks && value.Contains('/'))
                 {
                     if (!IPNetwork.TryParse(value, out var network) || network.PrefixLength == 0 || network.BaseAddress.AddressFamily != feed.Family) throw new FormatException();
+                    if (feed.Format == Format.Networks && !network.BaseAddress.Equals(IPAddress.Parse(value[..value.IndexOf('/')]))) throw new FormatException();
                     networks.Add(network);
                     continue;
                 }
@@ -143,6 +163,7 @@ public sealed class IpReputationService
                 if (feed.Family is not null && ip.AddressFamily != feed.Family) throw new FormatException();
                 if (feed.Format == Format.Ipsum && count < 3) continue;
                 addresses.Add((ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString());
+                if (feed.Format == Format.TweetFeed) indicatorRows++;
                 continue;
             }
             using var json = JsonDocument.Parse(line);
@@ -164,10 +185,12 @@ public sealed class IpReputationService
                 indicatorRows++;
             }
         }
-        published ??= feed.Format == Format.Addresses ? download.LastModified : null;
-        if (published is null || published > DateTimeOffset.UtcNow.AddMinutes(5) ||
-            networks.Count + addresses.Count == 0 || feed.Format == Format.Spamhaus && expectedCount != indicatorRows) throw new FormatException();
-        return new(download, published.Value, attribution, networks.ToArray(), addresses);
+        published ??= feed.Format is Format.Addresses or Format.Networks or Format.TweetFeed ? download.LastModified : null;
+        // X4B supplies no publication timestamp; only download age can establish freshness.
+        if (published is null && feed.Format != Format.Networks || published > DateTimeOffset.UtcNow.AddMinutes(5) ||
+            networks.Count + addresses.Count == 0 || feed.Format == Format.Spamhaus && expectedCount != indicatorRows ||
+            feed.Format == Format.TweetFeed && expectedCount is not null && expectedCount != indicatorRows) throw new FormatException();
+        return new(download, published, attribution, networks.ToArray(), addresses);
     }
 
     private static DateTimeOffset SourceDate(string value)
@@ -203,7 +226,7 @@ public sealed class IpReputationService
             var incomplete = states.Any(state => Stale(state, now) || state.Error is not null);
             var status = matches.Count > 0 ? "listed" : states.Length == 0 ? "disabled" : incomplete ? "unknown" : "not-listed";
             var message = status switch {
-                "listed" => "Listed in downloaded threat intelligence." + (incomplete ? " Some sources are stale or unavailable." : ""),
+                "listed" => "Matched downloaded IP reputation lists." + (incomplete ? " Some sources are stale or unavailable." : ""),
                 "disabled" => "Local reputation lists are disabled.",
                 "unknown" => "No matches in available copies. Coverage is incomplete: a list is stale or unavailable.",
                 _ => "No matches in the downloaded lists. This does not establish that the IP is safe."

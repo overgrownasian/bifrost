@@ -5,6 +5,51 @@ framework-dependent .NET 10 package. Production deployment is disabled until
 `IIS_DEPLOY_ENABLED=true` is configured in GitHub. No IIS server credentials or
 application API secrets are needed by CI.
 
+## Interactive installation
+
+Use `deploy/Install-Bifrost.ps1` for a new Entra-authenticated deployment on
+Windows Server 2019 or later. The publish bundle includes the installer and its
+supporting scripts; the server does not need the source checkout or .NET SDK.
+
+1. Create the production DNS record and install its trusted HTTPS certificate,
+   including the private key, in **Local Computer → Personal**. The hostname
+   must resolve back to this server for the health check.
+2. Download and extract the intended CI artifact. Keep `bifrost.zip`,
+   `manifest.json`, and the supplied scripts together. An older artifact can use
+   the current `Install-Bifrost.ps1`, `Deploy-Iis.ps1`, and `Test-Package.ps1` from
+   `deploy/`. Review and unblock/sign the scripts according to your policy.
+3. Open **64-bit Windows PowerShell 5.1 as administrator**, change to that
+   directory, and run:
+
+   ```powershell
+   .\Install-Bifrost.ps1
+   ```
+
+The wizard asks for the site hostname, certificate, installation directory,
+organization, Entra app credentials and Adlumin credentials. IPinfo and AbuseIPDB
+keys are optional. It shows the planned changes before asking you to type
+`INSTALL`. Credentials are masked and written only to the restricted server
+configuration, outside releases. It does not import the development `.env`.
+
+If prerequisites are missing, the first pass enables IIS and installs/repairs the
+Microsoft .NET 10 Hosting Bundle after verifying its checksum and publisher.
+Restart Windows and rerun when instructed. The script does not automatically
+reboot or restart other IIS sites. Once ready, it creates the dedicated site and
+pool, HTTPS binding, persistent directories and permissions, then deploys and
+checks the package version over HTTPS. A failed deployment restores the previous
+application path without rolling back permanent data.
+
+The wizard prints the production Entra redirect URLs. Register them and assign
+the `Bifrost.Investigator` role before testing sign-in. Provider permissions and
+consent still need to be configured in Entra. The startup health check does not
+validate those permissions or the API credentials.
+
+Reruns reuse an installation created by this wizard without replacing its
+configuration or evidence. Update changed credentials in the protected JSON.
+Use the manual steps below for an existing unmanaged site or Google investigator
+login. The installer does not migrate development evidence, schedule backups or
+register a GitHub runner. The bundle's `INSTALL.txt` contains the server checklist.
+
 ## Directory layout
 
 Use a dedicated IIS site and application pool on one Windows server:
@@ -12,20 +57,22 @@ Use a dedicated IIS site and application pool on one Windows server:
 ```text
 D:\Bifrost\releases\<deployment-id>-<commit>\   Published application, read-only to IIS
 D:\Bifrost\config\iis.settings.json          Server configuration and credentials
-D:\Bifrost\data\                           Permanent settings, feeds and future evidence locker
+D:\Bifrost\data\                           Permanent settings, feeds and evidence locker
 D:\Bifrost\backups\                        Consistent backups, with an off-server copy
 ```
 
 These are examples; paths are configurable. Keep the live data on a local disk,
 outside the repository, release directories, OneDrive and other sync folders.
 Production requires an absolute `Storage:DataDirectory` separate from its
-application directory. Development continues using `src/Bifrost/App_Data` unless
-an external data directory is explicitly configured.
+application directory. Development feed/network settings continue using
+`src/Bifrost/App_Data` unless an external data directory is configured; the locker
+instead defaults to `%LOCALAPPDATA%\Bifrost\evidence-locker\locker.db` to stay
+outside OneDrive and the checkout.
 
 `authentication-networks.json`, `reputation/`, and `ip-context/` use that data
 directory. ASP.NET Core sign-in keys persist under `data-protection-keys/`, with
-Windows DPAPI machine protection. The evidence locker is planned, not implemented;
-its database will use the same permanent data location. Release deployment never
+Windows DPAPI machine protection. The evidence locker uses
+`evidence-locker/locker.db` under the permanent data directory. Release deployment never
 copies, deletes or restores that directory.
 
 ## GitHub CI
@@ -33,12 +80,13 @@ copies, deletes or restores that directory.
 `.github/workflows/ci.yml` runs on pull requests and pushes to `main`:
 
 1. Restore the SDK pinned in `global.json` and build Release.
-2. Run the backend, JavaScript and deployment script checks.
+2. Run the backend, JavaScript, deployment and installer script checks.
 3. Publish an IIS application with a commit-specific application version.
 4. Check the package for credentials, local configuration, databases and unsafe
    archive paths, then upload `bifrost-iis-<commit>` for 30 days.
 
-The artifact contains `bifrost.zip` and a SHA-256 manifest. No live credentials
+The artifact contains `bifrost.zip`, a SHA-256 manifest, the interactive installer,
+deployment/validation scripts, example settings and `INSTALL.txt`. No live credentials
 are needed for tests. The publish directory excludes development configuration
 and `App_Data`. `.env`, local production settings, certificates, databases and
 screenshots/logs under `artifacts/` are excluded from Git.
@@ -47,7 +95,7 @@ Actions are pinned to commit SHAs. Dependabot checks NuGet and Action updates
 weekly. Require the `check-and-package` status check for `main` if the repository's
 GitHub plan supports the required branch/ruleset protections.
 
-## Provision the IIS server when ready
+## Manual IIS provisioning
 
 1. Install IIS, the ASP.NET Core **.NET 10 Hosting Bundle**, and current Windows
    updates. Restart IIS after installing or repairing the Hosting Bundle. Node
@@ -87,7 +135,10 @@ GitHub plan supports the required branch/ruleset protections.
    the documented GoogleAuthentication settings and `/signin-google` callback.
 8. If migrating development network settings, stop the development app and copy
    the chosen `App_Data` content to the new permanent directory. Do not copy the
-   development `.env` into a release or publish live investigation results.
+   development `.env` into a release or publish live investigation results. If
+   migrating locker cases, also copy the stopped development app's separate
+   `%LOCALAPPDATA%\Bifrost\evidence-locker` directory into the permanent data
+   directory. Keep the identity configuration stable so case owners retain access.
 
 Microsoft's [IIS hosting guide](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/?view=aspnetcore-10.0)
 covers the Hosting Bundle and application-pool setup.
@@ -139,12 +190,13 @@ IIS deployment. Certificate errors fail the probe; validation is not disabled.
 ## Backups, rollback and the evidence locker
 
 Before database schema changes, take a consistent backup and verify restoration.
-The future SQLite locker should use SQLite's backup API or a stopped application
-backup, including the associated metadata; copying only a live `.db` file can
-omit uncheckpointed writes. Keep an off-server backup and a retention policy.
+Back up the SQLite locker using SQLite's backup API or stop the application and
+copy the entire `evidence-locker` directory. Do not directly copy a live database.
+Keep an off-server backup and a retention policy. Backups are not scheduled by
+Bifrost; see the [locker recovery instructions](evidence-locker.md#storage-and-backups).
 
 Application rollback does **not** roll back evidence or database schema. Future
-locker migrations must be backward-compatible with the retained release or have
+locker schema migrations must be backward-compatible with the retained release or have
 an explicit migration/recovery plan. Never automatically restore old evidence
 data when a health check fails, since that could discard newly saved records.
 

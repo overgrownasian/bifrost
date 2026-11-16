@@ -1,0 +1,24 @@
+@model Bifrost.Pages.IndexModel
+<section class="panel file-results" aria-labelledby="file-results-title">
+<div class="section-heading"><h2 id="file-results-title">Matching files <span class="count">@Model.Files.Count</span></h2><span>Select a file to investigate</span></div>
+<p class="file-note">Files are grouped by document ID or location. A matching filename alone does not join separate files.</p>
+@if (Model.Files.Count == 0) { <p>No file records matched. Try the full document ID, another filename, or a different time range.</p> }
+<ol class="file-results-list">
+@foreach (var file in Model.Files.Skip((Model.FilePage - 1) * 50).Take(50))
+{
+<li><div>
+@if (Model.Saved is { } saved) {
+<a asp-page="/Index" asp-route-kind="file" asp-route-investigation="@saved.Id" asp-route-fileKey="@file.Key" class="file-result-name">@file.Identity.Name</a>
+} else { <button type="submit" form="investigation-search" name="FileKey" value="@file.Key" class="text-button">@file.Identity.Name</button> }
+<p>@file.Identity.Provider</p><small>@(file.Identity.Location ?? file.Identity.DocumentId ?? "Location not reported")</small>
+</div><span>@file.EventIds.Length records</span><span>@if (file.LastSeen is { } time) { <time data-cache-time datetime="@time.ToString("O")">@time.ToString("u")</time> }</span></li>
+}
+</ol>
+@if (Model.FilePages > 1 && Model.Saved is { } navigation) {
+<nav class="file-actions" aria-label="File results pages">
+@if (Model.FilePage > 1) { <a class="secondary-button" asp-page="/Index" asp-route-kind="file" asp-route-investigation="@navigation.Id" asp-route-filePage="@(Model.FilePage - 1)">Previous</a> }
+<span>Page @Model.FilePage of @Model.FilePages</span>
+@if (Model.FilePage < Model.FilePages) { <a class="secondary-button" asp-page="/Index" asp-route-kind="file" asp-route-investigation="@navigation.Id" asp-route-filePage="@(Model.FilePage + 1)">Next</a> }
+</nav>
+}
+</section>

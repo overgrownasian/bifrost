@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const context = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/Bifrost/wwwroot/js/sign-in-evidence.js"), "utf8"), context);
-const { merge, refresh, matchesSource, sourceLabel } = context.window.BifrostSignIns;
+const { merge, refresh, matchesSource, sourceLabel, recordLabel } = context.window.BifrostSignIns;
 let checks = 0;
 function check(name, run) { run(); console.log("PASS " + name); checks++; }
 function event(id, source, changes = {}) {
@@ -25,6 +25,47 @@ check("matching sign-in becomes one event with both unchanged source records", (
     assert.equal(result[0].sourceRecords[1], adlumin);
     assert.equal(JSON.stringify([adlumin, graph]), before);
     assert.equal(sourceLabel(result[0]), "Microsoft Graph + Adlumin");
+});
+const audit = event("audit-1", "endpoint_data", { signInId: null, signInAuditId: adlumin.signInId, title: "Audit view", facts: [{ label: "Audit operation result", value: "Success" }] });
+check("Adlumin sign-in and STS audit merge without Graph while preserving each original", () => {
+    const before = JSON.stringify([audit, adlumin]);
+    const [result] = merge([audit, adlumin]);
+    assert.equal(merge([audit, adlumin]).length, 1);
+    assert.equal(result.id, adlumin.id);
+    assert.equal(result.title, adlumin.title);
+    assert.deepEqual(Array.from(result.sourceRecords), [adlumin, audit]);
+    assert.equal(JSON.stringify([audit, adlumin]), before);
+    assert.match(recordLabel(adlumin), /Entra sign-in \/ endpoint data/);
+    assert.match(recordLabel(audit), /Entra sign-in audit \/ endpoint data/);
+    assert.equal(sourceLabel(result), "Adlumin");
+});
+check("success and expired attempts with the same correlation and session stay separate", () => {
+    const failedId = "d24f8fa5-95ff-4e0e-8b3c-0199e4fec800";
+    const expired = { ...adlumin, id: "expired", signInId: failedId, title: "Session expired", timestamp: "2026-11-12T18:04:13Z" };
+    const expiredAudit = { ...audit, id: "expired-audit", signInAuditId: failedId, title: "Audit session expired", timestamp: expired.timestamp };
+    const result = merge([expiredAudit, audit, expired, adlumin]);
+    assert.equal(result.length, 2);
+    assert.equal(result[0].title, adlumin.title); assert.equal(result[1].title, expired.title);
+    assert(result.every(row => row.sourceRecords.length === 2));
+});
+check("audit matching requires its explicit native ID and the same nonempty account", () => {
+    for (const changes of [{ signInAuditId: null }, { signInAuditId: "different-id" }, { account: null }, { account: " " }, { account: "another@example.com" }])
+        assert.equal(merge([adlumin, { ...audit, ...changes }]).length, 2);
+    assert.equal(merge([adlumin, { ...audit, account: " ALEX@example.com ", signInAuditId: audit.signInAuditId.toUpperCase() }]).length, 1);
+});
+check("repeated merging and Graph updates retain each original once", () => {
+    const once = merge([audit, adlumin]), twice = merge([...once, audit]);
+    assert.equal(twice.length, 1); assert.equal(twice[0].sourceRecords.length, 2);
+    const [withGraph] = merge([...twice, graph]);
+    assert.equal(withGraph.id, graph.id); assert.equal(withGraph.sourceRecords.length, 3);
+    assert.equal(withGraph.sourceRecords[0], graph);
+    assert.deepEqual(Array.from(withGraph.sourceRecords.map(record => record.id)).sort(), [adlumin.id, audit.id, graph.id].sort());
+});
+check("audit-only duplicates, detection severity and outside evidence survive grouping", () => {
+    const copy = { ...audit, id: "audit-copy", source: "detections", isDetection: true, severity: "high", outsideSourceIps: ["8.8.8.8"], ips: ["8.8.8.8"] };
+    const [result] = merge([audit, copy]);
+    assert.equal(result.sourceRecords.length, 2); assert.equal(result.isDetection, true); assert.equal(result.severity, "high");
+    assert.equal(result.outsideSourceIps[0], "8.8.8.8"); assert(matchesSource(result, "detections")); assert(matchesSource(result, "endpoint_data"));
 });
 check("merged event matches both product filters and the original Adlumin feed", () => {
     const [result] = merge([adlumin, graph]);

@@ -48,6 +48,23 @@ $manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UT
 Throws { & $testPackage -PackageDirectory $package -ExpectedCommit $commit } 'archive paths cannot escape the release directory'
 Build-Package
 
+# Package a fixture application with the real publisher to verify a self-contained server bundle.
+& {
+    function dotnet {
+        if ($args[0] -ne 'publish') { throw 'Unexpected dotnet invocation' }
+        $destination = [string]$args[([array]::IndexOf($args, '-o') + 1)]
+        Copy-Item -LiteralPath (Join-Path $source 'Bifrost.dll'),(Join-Path $source 'web.config'),(Join-Path $source 'appsettings.json') -Destination $destination
+        $global:LASTEXITCODE = 0
+    }
+    $published = Join-Path $root 'published-fixture'
+    & (Join-Path $PSScriptRoot '../deploy/Publish-Package.ps1') -Commit $commit -OutputDirectory $published
+    $bundle = Join-Path $published 'bundle'
+    $required = @('bifrost.zip','manifest.json','Install-Bifrost.ps1','Deploy-Iis.ps1','Test-Package.ps1','iis.settings.example.json','INSTALL.txt')
+    Check (@($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $bundle $_)) }).Count -eq 0) 'published bundle includes all installer dependencies and instructions'
+    & (Join-Path $bundle 'Test-Package.ps1') -PackageDirectory $bundle -ExpectedCommit $commit
+    Check $true 'copied package validator runs independently of the repository'
+}
+
 # Fake IIS commands exercise filesystem installation, restart and rollback without touching IIS.
 $global:BifrostTest_site = [pscustomobject]@{applicationPool='Bifrost';physicalPath=(Join-Path $root 'previous')}
 $global:BifrostTest_poolState = 'Started'

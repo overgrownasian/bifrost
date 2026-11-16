@@ -115,4 +115,43 @@ check("authentication filtering composes with outside-network, source and entity
     assert.equal(timelinePage(events, filters, start, end).total, 126);
     assert.equal(timelinePage(events, state, start, end).total, 251);
 });
+check("merged attempts count actions once but report every original evidence record", () => {
+    const native = "ABCDEF01-2345-6789-ABCD-0123456789AB";
+    const signIn = event("sign-in", { isAuthentication: true, signInId: native, behaviorCategories: [] });
+    const audit = event("audit", { isAuthentication: true, signInAuditId: native, behaviorCategories: [] });
+    const merged = context.window.BifrostSignIns.merge([audit, signIn]);
+    const report = metric(merged, "authentication");
+    assert.equal(report.count, 1); assert.equal(report.recordCount, 2); assert.equal(report.eventIds.size, 1);
+    assert.equal(timelinePage(merged, { ...state, behaviorIds: report.eventIds }, start, end).total, 1);
+});
+check("Silverfort counts request records without adding incident summaries or separate MFA responses", () => {
+    const request = event("request", { provider: "Silverfort", isAuthentication: true, behaviorCategories: [] });
+    const related = [event("incident", { provider: "Silverfort", isDetection: true, isAuthentication: false, behaviorCategories: [] }),
+        event("mfa", { provider: "Silverfort", isAuthentication: false, behaviorCategories: [] })];
+    assert.equal(metric([request, ...related], "authentication").count, 1);
+    const ambiguous = event("other-domain", { provider: "Silverfort", account: "alex@other.example", isAuthentication: true });
+    assert.equal(metric([request, ambiguous], "authentication").ambiguous, true);
+    assert.equal(metric([request, ambiguous], "authentication", "alex@example.com").count, 1);
+});
+check("Web Browsing filters iboss requests across outcomes while excluding other actors and non-web records", () => {
+    const web = (id, changes = {}) => event(id, { provider: "iboss", account: "alex", behaviorCategories: ["web-browsing"], ...changes });
+    const events = [web("allowed"), web("blocked", { outsideSourceIps: ["8.8.8.8"] }), web("connect"),
+        web("threat", { isDetection: true }), web("other", { account: "someoneelse" }),
+        web("audit", { behaviorCategories: [] }), event("mail")];
+    const report = metric(events, "web-browsing");
+    assert.equal(report.label, "Web Browsing"); assert.equal(report.count, 4);
+    assert.deepEqual([...report.eventIds], ["allowed", "blocked", "connect", "threat"]);
+    assert.equal(timelinePage(events, { ...state, behaviorIds: report.eventIds }, start, end).total, 4);
+    const outside = metric(timelineEvents(events, { ...state, outsideNetworks: true }, start, end), "web-browsing");
+    assert.deepEqual([...outside.eventIds], ["blocked"]);
+    assert.equal(timelinePage(events, { ...state, behaviorIds: report.eventIds, kind: "detections" }, start, end).total, 1);
+    assert.equal(timelinePage(events, state, start, end).total, 7);
+});
+check("iboss bare usernames coexist with directory identities but conflicting qualified accounts stay ambiguous", () => {
+    const web = account => event(account, { provider: "iboss", account, behaviorCategories: ["web-browsing"] });
+    assert.equal(metric([event("mail"), web("alex")], "web-browsing").count, 1);
+    const events = [web("alex@example.com"), web("alex@other.example")];
+    assert.equal(metric(events, "web-browsing").ambiguous, true);
+    assert.equal(metric(events, "web-browsing", "alex@example.com").count, 1);
+});
 console.log(checks + " user behavior checks passed.");

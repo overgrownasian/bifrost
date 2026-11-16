@@ -11,40 +11,46 @@ public static class InvestigationSearch
 {
     private static readonly HashSet<string> DeviceFields = new(StringComparer.OrdinalIgnoreCase)
         { "hostname", "computerName", "agentComputerName", "deviceName", "source_host", "destination_host", "source_hostname", "destination_hostname" };
-    private static readonly HashSet<string> EmailFields = new(StringComparer.OrdinalIgnoreCase)
-        { "P1Sender", "P2Sender", "Recipients", "recipientList", "ToRecipients", "CcRecipients", "BccRecipients", "SenderAddress", "RecipientAddress", "sender_email", "recipient_email", "from", "to", "cc", "bcc", "MailboxOwnerUPN", "SendAsUserSmtp", "SendOnBehalfOfUserSmtp" };
-    private static readonly HashSet<string> FileFields = new(StringComparer.OrdinalIgnoreCase)
-        { "SourceFileName", "DestinationFileName", "fileName", "file_name", "filePath", "file_path", "sha256", "sha1", "md5", "fileHash", "file_id" };
-    private static readonly HashSet<string> EmailFacts = new(StringComparer.OrdinalIgnoreCase)
-        { "Envelope sender", "From address", "Recipients", "To", "CC", "BCC", "Mailbox owner", "Send as address", "On behalf of address" };
-    private static readonly HashSet<string> FileFacts = new(StringComparer.OrdinalIgnoreCase)
-        { "File name", "Destination file", "File path", "File title", "File ID", "SHA-256", "SHA-1", "MD5" };
 
-    public static string? ValidationError(string? term, InvestigationKind kind)
+    public static string? ValidationError(string? term, InvestigationKind kind, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
         if (!Enum.IsDefined(kind)) return "Choose a supported investigation type.";
-        if (string.IsNullOrWhiteSpace(term) || term.Length > 254 || term.Any(char.IsControl)) return "Enter a search value of 1 to 254 characters.";
+        var messageId = kind == InvestigationKind.Email && emailField is EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId;
+        var limit = messageId || kind == InvestigationKind.File ? 1024 : 254;
+        if (string.IsNullOrWhiteSpace(term) || term.Length > limit || term.Any(char.IsControl)) return $"Enter a search value of 1 to {limit} characters.";
+        if (kind == InvestigationKind.Email)
+        {
+            if (!Enum.IsDefined(emailField)) return "Choose sender, recipient or subject.";
+            if (emailField == EmailSearchField.NetworkMessageId)
+                return Guid.TryParse(term, out var networkId) && networkId != Guid.Empty ? null : "Enter a valid network message ID.";
+            if (emailField == EmailSearchField.InternetMessageId)
+                return Regex.IsMatch(term, @"^<[^<>\s@]+@[^<>\s@]+>$") ? null : "Enter the complete internet message ID, including angle brackets.";
+            if (emailField == EmailSearchField.Subject)
+                return Regex.IsMatch(term, @"[\p{L}\p{N}]") ? null : "Enter a subject containing a word or number.";
+        }
         return kind switch {
             InvestigationKind.User when !Regex.IsMatch(term, @"^[\p{L}\p{N}_.@+\\\-]+$") => "Enter a username or email address, without spaces or query operators.",
             InvestigationKind.Device when !Regex.IsMatch(term, @"^[\p{L}\p{N}][\p{L}\p{N}_.\-]*$") => "Enter a hostname without spaces or query operators.",
             InvestigationKind.IP when !TryIp(term, out _) => "Enter one valid IPv4 or IPv6 address, without a port or CIDR range.",
             InvestigationKind.Email when !Regex.IsMatch(term, @"^[\p{L}\p{N}_.+'#\-]+@[\p{L}\p{N}.\-]+$") || !MailAddress.TryCreate(term, out _) => "Enter a sender or recipient email address.",
-            InvestigationKind.File when term.IndexOfAny(['*', '?', '"', '<', '>', '|']) >= 0 || PlainToken(term.Replace('\\', '/').Split('/')[^1]).Length == 0 => "Enter a filename, path, file ID or hash without wildcards or query operators.",
+            InvestigationKind.File when FileEvidence.WebUrl(term) is null && (term.IndexOfAny(['*', '?', '"', '<', '>', '|']) >= 0 || PlainToken(term.Replace('\\', '/').Split('/')[^1]).Length == 0) => "Enter a filename, path, document ID or hash without wildcards or query operators.",
             _ => null
         };
     }
 
     // The API gets a plain token; the full typed value is checked locally against returned evidence.
-    public static string? ProviderQuery(string term, InvestigationKind kind)
+    public static string? ProviderQuery(string term, InvestigationKind kind, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
         if (kind == InvestigationKind.User) return term.Split('@')[0].Split('\\')[^1];
-        if (kind == InvestigationKind.Email) return PlainToken(term.Split('@')[0]);
+        if (kind == InvestigationKind.Email) return (emailField is EmailSearchField.Subject or EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId
+            ? PlainToken(term) : PlainToken(term.Split('@')[0])) is { Length: > 0 } token ? token : null;
         if (kind == InvestigationKind.IP)
         {
             TryIp(term, out var address);
             // IPv6 has equivalent textual forms. Scan the bounded window instead of excluding equivalent addresses upstream.
             return address!.AddressFamily == AddressFamily.InterNetwork ? address.ToString() : null;
         }
+        if (kind == InvestigationKind.File && FileEvidence.WebUrl(term) is { } url) term = Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimEnd('/'));
         return PlainToken(kind == InvestigationKind.File ? term.Replace('\\', '/').Split('/')[^1] : term);
     }
 
@@ -52,9 +58,11 @@ public static class InvestigationSearch
         .Select(match => match.Value).Where(value => value is not ("AND" or "OR" or "NOT"))
         .OrderByDescending(value => value.Length).FirstOrDefault() ?? "";
 
-    public static bool Matches(SecurityEvent item, string term, InvestigationKind kind)
+    public static bool Matches(SecurityEvent item, string term, InvestigationKind kind, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
-        if (kind == InvestigationKind.User) return EventNormalizer.Matches(item.Raw, term);
+        if (kind == InvestigationKind.User) return UserEvidence.Matches(item, term.Trim());
+        if (kind == InvestigationKind.Email) return EmailMessages.Matches(EmailMessages.Read(item), term.Trim(), emailField);
+        if (kind == InvestigationKind.File) return FileEvidence.Matches(item, term);
         var record = item.Raw.TryGetProperty("_source", out var inner) ? inner : item.Raw;
         using var embedded = EventNormalizer.ReadEmbedded(record);
         IEnumerable<string> Fields(HashSet<string>? keys) => ReadValues(record, keys)
@@ -63,11 +71,6 @@ public static class InvestigationSearch
             return item.Devices.Concat(Fields(DeviceFields)).Any(value => DeviceMatches(value, term));
         if (kind == InvestigationKind.IP)
             return item.Ips.Concat(item.SourceIps).Concat(Fields(null)).Any(value => SameIp(value, term));
-        if (kind == InvestigationKind.Email)
-            return item.Facts.Where(f => EmailFacts.Contains(f.Label)).Select(f => f.Value).Concat(Fields(EmailFields)).Any(value => EmailMatches(value, term));
-        if (kind == InvestigationKind.File)
-            return item.Facts.Where(f => FileFacts.Contains(Regex.Replace(f.Label, @"^Event \d+: ", "")))
-                .Select(f => f.Value).Concat(Fields(FileFields)).Any(value => FileMatches(value, term));
         return false;
     }
 
@@ -83,13 +86,6 @@ public static class InvestigationSearch
     }
     private static bool DeviceMatches(string value, string term) => value.Equals(term, StringComparison.OrdinalIgnoreCase) ||
         !term.Contains('.') && value.Split('.')[0].Equals(term, StringComparison.OrdinalIgnoreCase);
-    private static bool EmailMatches(string value, string term) => value.Split([',', ';', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-        .Any(part => MailAddress.TryCreate(part, out var address) && address.Address.Equals(term, StringComparison.OrdinalIgnoreCase));
-    private static bool FileMatches(string value, string term)
-    {
-        value = value.Replace('\\', '/'); term = term.Replace('\\', '/');
-        return value.Equals(term, StringComparison.OrdinalIgnoreCase) || !term.Contains('/') && value.Split('/')[^1].Equals(term, StringComparison.OrdinalIgnoreCase);
-    }
     private static bool TryIp(string value, out IPAddress? address)
     {
         address = null;

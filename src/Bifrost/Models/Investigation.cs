@@ -3,18 +3,21 @@ using System.Text.Json;
 
 namespace Bifrost.Models;
 
+public enum EmailSearchField { SenderOrRecipient, Sender, Recipient, Subject, NetworkMessageId, InternetMessageId }
+
 public sealed class InvestigationQuery : IValidatableObject
 {
-    [Required, StringLength(254)]
+    [Required, StringLength(1024)]
     public string Account { get; set; } = "alex.morgan@example.com";
     public InvestigationKind Kind { get; set; } = InvestigationKind.User;
+    public EmailSearchField EmailField { get; set; } = EmailSearchField.SenderOrRecipient;
     [Range(0, 168)]
     public int Hours { get; set; } = 24;
     public DateTimeOffset? Start { get; set; }
     public DateTimeOffset? End { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Bifrost.Services.InvestigationSearch.ValidationError(Account, Kind) is { } error)
+        if (Bifrost.Services.InvestigationSearch.ValidationError(Account, Kind, EmailField) is { } error)
             yield return new(error, [nameof(Account)]);
         if (Hours == 0)
         {
@@ -37,6 +40,7 @@ public sealed record SecurityEvent(string Id, DateTimeOffset? Timestamp, string 
 {
     public string? Provider { get; init; }
     public string? SignInId { get; init; }
+    public string? SignInAuditId { get; init; }
     public string? BehaviorId { get; init; }
     public IReadOnlyList<string> BehaviorCategories { get; init; } = [];
     public bool IsAuthentication { get; init; }
@@ -59,6 +63,8 @@ public sealed record SourceNetworkAssessment(string Status, IReadOnlyList<Source
 public sealed record InvestigationResult(string Account, DateTimeOffset Start, DateTimeOffset End,
     bool IsDemo, IReadOnlyList<SecurityEvent> Events, IReadOnlyList<string> Warnings, int RecordsScanned)
 {
+    public IReadOnlyList<string> SearchSources { get; init; } = ["Adlumin"];
+    public string? EvidenceCaptureId { get; init; }
     public IReadOnlyDictionary<string, IpInformation> IpDetails { get; init; } = new Dictionary<string, IpInformation>();
     public IReadOnlyDictionary<string, IpReputation> IpReputations { get; init; } = new Dictionary<string, IpReputation>();
     public IReadOnlyList<ReputationFeed> ReputationFeeds { get; init; } = [];

@@ -1,0 +1,60 @@
+@model Bifrost.Pages.IndexModel
+<section class="panel email-results" aria-labelledby="email-results-title">
+<div class="section-heading"><h2 id="email-results-title">Emails <span class="count">@Model.Messages.Count</span></h2><span>@Model.Result!.Events.Count evidence @(Model.Result.Events.Count == 1 ? "record" : "records")</span></div>
+<p class="email-scope">@(Model.Result.IsDemo ? "Sample data" : string.Join(" / ", Model.Result.SearchSources)). Select a message to investigate its evidence. Results cover this search and time window. Mail-access events are excluded.</p>
+@if (Model.Saved is null)
+{
+<form method="post" asp-page="/Index" asp-route-kind="email" id="email-selection-fallback">
+<input type="hidden" name="Query.Kind" value="Email" /><input type="hidden" name="Query.EmailField" value="@Model.Query.EmailField" />
+<input type="hidden" name="Query.Account" value="@Model.Query.Account" /><input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Result.Start.ToString("O")" /><input type="hidden" name="Query.End" value="@Model.Result.End.ToString("O")" />
+</form>
+}
+@if (Model.Messages.Count == 0)
+{
+<div class="empty-state"><h3>No matching emails</h3><p>Try another sender, recipient or subject, or change the time range.</p></div>
+}
+else
+{
+<div class="email-result-head" aria-hidden="true"><span>Subject / sender</span><span>Recipients observed</span><span>Latest evidence</span></div>
+<ol class="email-result-list" start="@((Model.EmailPage - 1) * 50 + 1)">
+@foreach (var email in Model.Messages.Skip((Model.EmailPage - 1) * 50).Take(50))
+{
+<li class="email-result-row">
+<div class="email-result-identity">
+@if (Model.Saved is { } saved)
+{
+<a class="email-message-link" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@saved.Id" asp-route-message="@email.Key" asp-route-emailPage="@Model.EmailPage">@email.Subject</a>
+}
+else
+{
+<button type="submit" form="email-selection-fallback" name="Message" value="@email.Key" class="text-button email-message-link">@email.Subject</button>
+}
+<span>From: @(email.Senders.Length == 0 ? "Not reported" : string.Join("; ", email.Senders.Take(3)))@(email.Senders.Length > 3 ? $" (+{email.Senders.Length - 3} more)" : "")</span>
+@if (email.Subjects.Length > 1) { <small>@email.Subjects.Length subject values reported</small> }
+@if (!email.HasMessageId) { <small class="warning-text">Message ID missing — kept as a separate record</small> }
+</div>
+<div class="email-result-recipients"><strong>@(email.Recipients.Length == 0 ? "Not reported" : email.Recipients.Length.ToString())</strong><span>@string.Join("; ", email.Recipients.Take(2))@(email.Recipients.Length > 2 ? $" (+{email.Recipients.Length - 2} more)" : "")</span></div>
+<div class="email-result-time">@if (email.Latest is { } latest) { <time data-cache-time datetime="@latest.ToString("O")">@latest.ToString("u")</time> } else { <span>Time not reported</span> }<span>@email.EventIds.Length evidence @(email.EventIds.Length == 1 ? "record" : "records")</span></div>
+</li>
+}
+</ol>
+@if (Model.EmailPages > 1)
+{
+<nav class="email-pagination" aria-label="Email results pages">
+@if (Model.Saved is { } cache)
+{
+@if (Model.EmailPage > 1) { <a class="secondary-button" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@cache.Id" asp-route-emailPage="@(Model.EmailPage - 1)">Previous</a> }
+<span>Page @Model.EmailPage of @Model.EmailPages</span>
+@if (Model.EmailPage < Model.EmailPages) { <a class="secondary-button" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@cache.Id" asp-route-emailPage="@(Model.EmailPage + 1)">Next</a> }
+}
+else
+{
+@if (Model.EmailPage > 1) { <button class="secondary-button" type="submit" form="email-selection-fallback" name="EmailPage" value="@(Model.EmailPage - 1)">Previous</button> }
+<span>Page @Model.EmailPage of @Model.EmailPages</span>
+@if (Model.EmailPage < Model.EmailPages) { <button class="secondary-button" type="submit" form="email-selection-fallback" name="EmailPage" value="@(Model.EmailPage + 1)">Next</button> }
+}
+</nav>
+}
+}
+</section>

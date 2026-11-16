@@ -53,7 +53,9 @@
                 emailRaw.append(element("summary", "Related Defender email record"), element("pre", JSON.stringify(event.relatedEmail, null, 2)));
                 details.append(emailRaw);
             }
-            details.append(raw); url.append(details);
+            details.append(raw);
+            if (window.BifrostEvidenceLocker) details.append(window.BifrostEvidenceLocker.button(event, [result]));
+            url.append(details);
             outcome.append(element("strong", actionLabel(fact(event, "Action at click time"))), element("small", "Threat: " + fact(event, "Threat verdict at click time")),
                 element("small", "Continued through warning: " + clickThrough(fact(event, "Continued through warning"))));
             network.append(element("span", fact(event, "Client IP")), element("small", window.BifrostSignIns.networkDescription(event)));

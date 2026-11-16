@@ -11,7 +11,7 @@
     const axisFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone, timeZoneName: "short" });
     const format = time => Number.isFinite(time) ? dateFormat.format(time) : "Time not reported";
     const selection = { outcome: "", outside: false, app: null, ip: null, bin: null };
-    let report = null, loadedReport = null, ipDetails = {}, request = null, limit = 50, loadedKey = "";
+    let report = null, loadedReport = null, ipDetails = {}, request = null, limit = 50, loadedKey = "", evidenceCapture = null;
     const timeRange = window.BifrostTimeRange.bind(form, "graph");
     $("sign-in-zone").textContent = zone;
     const element = (tag, text, className) => {
@@ -113,11 +113,12 @@
                 content.append(raw);
             }
             if (sources.length > 1) {
-                const label = element("label", "Evidence source"), picker = element("select");
-                sources.forEach((record, index) => picker.add(new Option((record.source === "microsoft_graph" ? "Microsoft Graph" : "Adlumin / " + record.source) + " / " + record.id, index)));
+                const label = element("label", "Original log"), picker = element("select");
+                sources.forEach((record, index) => picker.add(new Option((index + 1) + ". " + evidence.recordLabel(record), index)));
                 picker.addEventListener("change", () => show(sources[Number(picker.value)])); label.append(picker); disclosure.append(label);
             }
             show(sources[0]); disclosure.append(content);
+            if (window.BifrostEvidenceLocker) disclosure.append(window.BifrostEvidenceLocker.button(event, [investigation, evidenceCapture]));
         });
         return disclosure;
     }
@@ -189,6 +190,7 @@
                 return;
             }
             const events = evidence.merge([...investigation.events, ...result.events]).filter(event => event.source === "microsoft_graph");
+            evidenceCapture = result;
             loadedReport = patterns.summarize(events, Date.parse(result.start), Date.parse(result.end));
             ipDetails = { ...investigation.ipDetails, ...result.ipDetails };
             const notices = [...result.warnings, ...result.enrichmentWarnings, result.networkPolicyWarning].filter(Boolean);

@@ -6,11 +6,15 @@
 <h1>@Model.Type.Label</h1>
 <div class="connection-state"><span class="status-dot @(Model.IsDemo ? "demo" : "")"></span>@(Model.IsDemo ? "Demo environment" : "Adlumin configured")</div>
 </header>
-<form method="post" asp-route-kind="@Model.Type.Slug" class="search-form" id="investigation-search">
+<form method="post" asp-route-kind="@Model.Type.Slug" class="search-form @(Model.Type.Kind == InvestigationKind.Email ? "email-search-form" : "")" id="investigation-search">
 <input type="hidden" asp-for="Query.Kind" />
-<div class="search-account"><label asp-for="Query.Account">@Model.Type.InputLabel</label><div class="input-wrap"><span aria-hidden="true">⌕</span><input asp-for="Query.Account" autocomplete="off" spellcheck="false" placeholder="@Model.Type.Placeholder" required maxlength="254" /></div></div>
+@if (Model.Type.Kind == InvestigationKind.Email)
+{
+<div class="search-period"><label for="email-search-field">Search by</label><select asp-for="Query.EmailField" id="email-search-field"><option value="SenderOrRecipient">Sender or recipient</option><option value="Sender">Sender</option><option value="Recipient">Recipient</option><option value="Subject">Subject contains</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
+}
+<div class="search-account"><label asp-for="Query.Account">@Model.Type.InputLabel</label><div class="input-wrap"><span aria-hidden="true">⌕</span><input asp-for="Query.Account" autocomplete="off" spellcheck="false" placeholder="@Model.Type.Placeholder" required maxlength="@(Model.Type.Kind is InvestigationKind.Email or InvestigationKind.File ? 1024 : 254)" /></div></div>
 <div class="search-period"><label for="investigation-hours">Time range</label><select asp-for="Query.Hours" id="investigation-hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
-<button class="primary-button" type="submit"><span aria-hidden="true">⌕</span> Investigate</button>
+<button class="primary-button" type="submit"><span aria-hidden="true">⌕</span> @(Model.Type.Kind == InvestigationKind.Email ? "Find emails" : "Investigate")</button>
 <partial name="_CustomTimeRange" model="@(new Bifrost.Models.TimeRangeFields("investigation", Model.Query.Start, Model.Query.End))" />
 <div asp-validation-summary="All" class="validation-summary" role="alert"></div>
 </form>
@@ -19,7 +23,7 @@
 @if (Model.Saved is { } saved)
 {
 <div class="investigation-cache-bar"><span>Saved evidence loaded <time data-cache-time datetime="@saved.LoadedAt.ToString("O")">@saved.LoadedAt.ToString("u")</time>. Available until <time data-cache-time datetime="@saved.ExpiresAt.ToString("O")">@saved.ExpiresAt.ToString("u")</time>.</span><button type="submit" form="investigation-search" class="secondary-button">Refresh evidence</button></div>
-<input type="hidden" id="investigation-cache-id" value="@saved.Id" data-expires="@saved.ExpiresAt.ToString("O")" />
+<input type="hidden" id="investigation-cache-id" value="@(saved.Id + (Model.Message is null ? "" : ":" + Model.Message) + (Model.FileKey is null ? "" : ":" + Model.FileKey))" data-expires="@saved.ExpiresAt.ToString("O")" />
 }
 @if (Model.IsDemo)
 {
@@ -39,21 +43,40 @@
 {
 <div class="notice warning" role="status"><strong>IP enrichment</strong><span>@warning</span></div>
 }
+@if (Model.Type.Kind == InvestigationKind.Email && Model.SelectedMessage is null)
+{
+<partial name="_EmailResults" model="Model" />
+}
+else if (Model.Type.Kind == InvestigationKind.File && Model.SelectedFile is null)
+{
+<partial name="_FileResults" model="Model" />
+}
+else
+{
+@if (Model.SelectedMessage is { } message)
+{
+<partial name="_EmailMessage" model="Model" />
+}
+@if (Model.SelectedFile is not null) { <partial name="_FileOverview" model="Model" /> }
 <section class="subject-strip" aria-label="Investigation summary">
-<div class="subject-identity"><h2>@result.Account</h2><p id="evidence-origin">@(Model.Type.Kind == InvestigationKind.User ? "Text matches" : "Matching evidence") in @(result.IsDemo ? "sample records" : "Adlumin records")</p><p id="investigation-reputation-summary" class="reputation-summary"></p></div>
+<div class="subject-identity"><h2>@(Model.SelectedFile is not null ? "File evidence" : Model.SelectedMessage is null ? result.Account : "Message evidence")</h2><p id="evidence-origin">@(Model.Type.Kind == InvestigationKind.User ? "Account and participant matches" : "Matching evidence") in @(result.IsDemo ? "sample records" : string.Join(" / ", result.SearchSources) + " records")</p></div>
 <dl class="evidence-counts"><div><dt>Events</dt><dd id="total-records">@result.Events.Count</dd></div><div><dt>Detections</dt><dd class="amber" id="total-detections">@result.Events.Count(e => e.IsDetection)</dd></div><div><dt>Devices</dt><dd id="total-devices">@result.Events.SelectMany(e => e.Devices).Distinct(StringComparer.OrdinalIgnoreCase).Count()</dd></div><div><dt>IP addresses</dt><dd id="total-ips">@result.Events.SelectMany(e => e.Ips).Distinct(StringComparer.OrdinalIgnoreCase).Count()</dd></div></dl>
 </section>
 @if (Model.Type.Kind == InvestigationKind.IP)
 {
 <section class="panel investigated-reputation" aria-labelledby="investigated-reputation-title"><div class="section-heading"><h2 id="investigated-reputation-title">IP reputation</h2><span>Current intelligence</span></div><div id="investigated-ip-reputation"></div></section>
 }
-<div class="visualizations" hidden="@(result.Events.Count == 0)">
+<div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" aria-describedby="outside-networks-help" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a><p id="outside-networks-help">Shows sign-ins and activity with a reported public source IP classified as external or outside your internal ranges. Unknown, private and special-use sources are excluded; destination and inventory IPs are not used.</p></div>
+<div class="visualizations @(Model.Type.Kind == InvestigationKind.Email ? "email-visualizations" : "")" hidden="@(result.Events.Count == 0)">
+@if (Model.Type.Kind is not (InvestigationKind.Email or InvestigationKind.File))
+{
 <section class="relationships panel" aria-labelledby="relationships-title">
 <div class="section-heading"><h2 id="relationships-title">Connected evidence</h2><span>Co-occurrence in matching records</span></div>
-<div id="relationship-graph" class="relationship-graph"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="device-nodes"></div><button type="button" class="subject-node" id="subject-node" aria-label="Show all relationships"><span class="subject-glyph" aria-hidden="true">◇</span><strong>@Model.Type.SubjectLabel</strong><small>@result.Account</small></button><div class="node-column" id="ip-nodes"></div></div>
-<div class="graph-caption"><span><i class="legend-dot device"></i>Device <i class="legend-dot ip"></i>IP address <span id="reputation-graph-legend" hidden><i class="legend-dot reputation"></i>Threat-list match</span></span><span>Select a node to filter events</span></div>
+<div id="relationship-graph" class="relationship-graph" data-investigation-kind="@Model.Type.Slug"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="@(Model.Type.Kind == InvestigationKind.IP ? "user-nodes" : "device-nodes")"></div><button type="button" class="subject-node" id="subject-node" aria-label="Show all relationships"><span class="subject-glyph" aria-hidden="true">◇</span><strong>@Model.Type.SubjectLabel</strong><small>@(Model.SelectedMessage?.Subject ?? result.Account)</small></button><div class="node-column" id="@(Model.Type.Kind == InvestigationKind.IP ? "device-nodes" : "ip-nodes")"></div></div>
+<div class="graph-caption"><span>@if(Model.Type.Kind == InvestigationKind.IP){<span><i class="legend-dot user"></i>User/account </span>}<i class="legend-dot device"></i>Device <i class="legend-dot ip"></i>IP address <span id="reputation-graph-legend" hidden><i class="legend-dot reputation"></i>IP list match</span></span><span>Select a node to filter events</span></div>
 <details id="more-entities" hidden><summary>All related entities</summary><div id="entity-list"></div></details>
 </section>
+}
 @if (Model.Type.Kind == InvestigationKind.User)
 {
 <section class="behavior panel" aria-labelledby="behavior-title">
@@ -61,11 +84,11 @@
 <div id="behavior-actions" class="behavior-actions" role="group" aria-label="Filter timeline by user behavior"></div>
 <p id="behavior-scope" class="behavior-scope" role="status"></p>
 <div class="chart-axis"><time datetime="@result.Start.ToString("O")">@result.Start.ToString("MMM dd, HH:mm")</time><time datetime="@result.End.ToString("O")">@result.End.ToString("MMM dd, HH:mm")</time></div>
-<p class="behavior-note">Microsoft 365 and Google Workspace records attributed to this account. Counts describe recorded activity, including failed or pending authentication attempts. Safe Links covers recorded blocks and overrides. Zero means none observed in loaded evidence.</p>
+<p class="behavior-note">Loaded records attributed to this account. Counts describe recorded activity, including failed or pending authentication attempts. Incident summaries and separate Silverfort MFA responses do not add authentication attempts. Safe Links covers recorded blocks and overrides. Zero means none observed in loaded evidence.</p>
 <noscript><p class="behavior-note">Enable JavaScript to see behavior counts and filter their evidence.</p></noscript>
 </section>
 }
-else
+else if (Model.Type.Kind != InvestigationKind.File)
 {
 <section class="activity panel" aria-labelledby="activity-title">
 <div class="section-heading"><h2 id="activity-title">Activity over time</h2><span data-time-zone>UTC</span></div>
@@ -79,7 +102,6 @@ else
 <div class="evidence-workbench">
 <section class="timeline panel" aria-labelledby="timeline-title">
 <div class="section-heading"><h2 id="timeline-title">Investigation timeline <span class="count" id="visible-count">@result.Events.Count</span></h2><span>Newest first / <span data-time-zone>UTC</span></span></div>
-<div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" aria-describedby="outside-networks-help" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a><p id="outside-networks-help">Shows sign-ins and activity with a reported public source IP classified as external or outside your internal ranges. Unknown, private and special-use sources are excluded; destination and inventory IPs are not used.</p></div>
 @if (!result.IsDemo && Model.Type.Kind == InvestigationKind.User && Model.GraphConfigured)
 {
 <div class="sign-in-launch"><button type="button" class="secondary-button" id="open-sign-ins" aria-haspopup="dialog" aria-controls="sign-in-modal" disabled>Recent sign-ins</button><button type="button" class="secondary-button" id="open-safe-links" aria-haspopup="dialog" aria-controls="safe-links-modal" disabled>All Safe Links clicks</button><p>Explore Microsoft sign-ins and click history.</p></div>
@@ -98,13 +120,35 @@ else if (!result.IsDemo && Model.Type.Kind == InvestigationKind.User)
 <div id="active-filters" class="active-filters" hidden><span id="filter-description"></span><button type="button" class="text-button" id="clear-filters">Clear filters</button></div>
 <partial name="_Timeline" model="result" />
 <div id="filtered-empty" class="empty-state" hidden><h3>No events match these filters</h3><p>Clear the filters to return to the investigation.</p></div>
-<div class="timeline-foot"><span id="timeline-status" role="status">@(result.Warnings.Count > 0 ? "Partial results. Review the notices above." : "Returned evidence shown.")</span><span id="records-scanned">@result.RecordsScanned Adlumin records scanned</span></div>
+<div class="timeline-foot"><span id="timeline-status" role="status">@(result.Warnings.Count > 0 ? "Partial results. Review the notices above." : "Returned evidence shown.")</span><span id="records-scanned">@result.RecordsScanned @(result.SearchSources.Count == 1 ? result.SearchSources[0] : "source") records scanned</span></div>
 </section>
 <partial name="_EventInspector" />
 </div>
 <partial name="_IpInvestigationDialog" model="result" />
+@if (Model.Type.Kind == InvestigationKind.User)
+{
+<partial name="_EmailInvestigationDialog" model="result" />
+@if (Model.Saved is { } userInvestigation)
+{
+<form method="post" asp-page="/Index" asp-page-handler="Email" asp-route-kind="user" id="email-investigation-direct-form" hidden>
+<input type="hidden" name="sourceInvestigation" value="@userInvestigation.Id" /><input type="hidden" name="eventId" id="email-investigation-event" />
+</form>
+<form method="post" asp-page="/Index" asp-page-handler="File" asp-route-kind="user" id="file-investigation-form" hidden>
+<input type="hidden" name="sourceInvestigation" value="@userInvestigation.Id" /><input type="hidden" name="eventId" id="file-investigation-event" /><input type="hidden" name="selectedFile" id="file-investigation-key" />
+</form>
+<dialog id="file-investigation-dialog" class="file-dialog" aria-labelledby="file-dialog-title">
+<h2 id="file-dialog-title">Choose a file to investigate</h2><p>This record contains multiple files.</p>
+<label for="file-investigation-choice">File</label><select id="file-investigation-choice"></select>
+<div class="inspector-actions"><button type="button" class="secondary-button" id="cancel-file-investigation">Cancel</button><button type="submit" form="file-investigation-form" class="primary-button">Investigate file</button></div>
+</dialog>
+<script type="application/json" id="file-investigation-targets">@Html.Raw(Model.FileTargetsJson)</script>
+}
+<script type="application/json" id="email-investigation-targets">@Html.Raw(Model.EmailTargetsJson)</script>
+}
 <partial name="_IpReputationModal" />
+<partial name="_SaveEvidenceDialog" />
 <script type="application/json" id="investigation-data">@Html.Raw(Model.ResultJson)</script>
+}
 }
 else
 {

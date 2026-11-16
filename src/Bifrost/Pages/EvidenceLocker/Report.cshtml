@@ -1,0 +1,19 @@
+@page "/EvidenceLocker/{id}/Report"
+@model Bifrost.Pages.EvidenceLocker.ReportModel
+@{ Layout = null; var detail = Model.Detail; var item = detail.Case; }
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>@item.Title — Bifrost evidence report</title><link rel="stylesheet" href="~/css/evidence-locker.css" asp-append-version="true" /></head><body class="locker-report">
+<nav class="report-controls"><a asp-page="Case" asp-route-id="@item.Id">Back to case</a><button type="button" id="print-case">Print / Save as PDF</button></nav>
+<header><p>BIFROST / Evidence report</p><h1>@item.Title</h1><p>Case owner: @item.OwnerName · @(item.Closed ? "Closed" : "Open") · Version @item.Version</p><p>Case ID: @item.Id</p></header>
+<p class="locker-prose">@item.Summary</p>
+<h2>Investigator narrative</h2>
+@if (item.Story.Length == 0) { <p>No narrative has been added.</p> }
+@foreach (var chapter in item.Story) { <section><h3>@chapter.Title</h3><p class="locker-prose">@chapter.Text</p><p>Evidence: @foreach(var id in chapter.EvidenceIds){var evidence=detail.Evidence.First(e=>e.Id==id); <a href="#evidence-@evidence.Number">E@(evidence.Number)</a><text> </text>}</p></section> }
+<h2>Evidence timeline</h2><p>Oldest first. Times include the viewer's local time zone; original timestamps remain in the evidence export. Records without a reported time appear last.</p>
+@foreach (var evidence in detail.Evidence.Where(e=>!e.Excluded).OrderBy(e=>e.Snapshot.Event.Timestamp is null).ThenBy(e=>e.Snapshot.Event.Timestamp).ThenBy(e=>e.Number))
+{var snapshot=evidence.Snapshot; var record=snapshot.Event;
+<section class="report-evidence" id="evidence-@evidence.Number"><h3>E@(evidence.Number) — @record.Title</h3><p><time class="locker-time" datetime="@record.Timestamp?.ToString("O")">@(record.Timestamp?.ToString("u") ?? "Event time not reported")</time> · @record.Source · @record.Provider</p><p class="locker-prose">@record.Summary</p><p>Account: @record.Account<br />IP addresses: @string.Join(", ",record.Ips)<br />Devices: @string.Join(", ",record.Devices)</p>
+@if(evidence.Note.Length>0){<blockquote><strong>Investigator note</strong><p class="locker-prose">@evidence.Note</p></blockquote>}
+<p>Saved by @snapshot.CapturedBy at <time class="locker-time" datetime="@snapshot.CapturedAt.ToString("O")">@snapshot.CapturedAt.ToString("u")</time>. Retrieved through @snapshot.Origin.</p><p class="report-hash">Original SHA-256: @evidence.RawSha256</p></section>
+}
+<footer><p>@detail.Evidence.Count(e=>!e.Excluded) included records; @detail.Evidence.Count(e=>e.Excluded) excluded. All originals, capture details, annotations, and audit history are retained in the evidence ZIP.</p><p>Investigator narrative is interpretation. Hashes detect changes to saved bytes and do not independently establish source authenticity or chain of custody.</p></footer>
+<script src="~/js/evidence-locker.js" asp-append-version="true" defer></script></body></html>

@@ -1,0 +1,61 @@
+@model Bifrost.Models.EmailSummary
+@{
+    var clickGroups = Model.Clicks.GroupBy(click => string.IsNullOrWhiteSpace(click.Account) ? null : click.Account.Trim(), StringComparer.OrdinalIgnoreCase).ToArray();
+}
+<div class="email-authentication" aria-label="Email authentication results">
+@foreach (var result in Model.Authentication)
+{ <div class="email-auth-result @result.Tone"><strong>@result.Protocol</strong><span>@result.Label</span></div> }
+</div>
+<section class="email-connections" aria-labelledby="email-connections-title">
+<div class="email-connections-heading"><h3 id="email-connections-title">Connected evidence</h3><span>People associated with this message</span></div>
+<div class="email-people-columns">
+<section aria-labelledby="email-senders-title">
+<h4 id="email-senders-title">Reported senders <span class="count">@Model.Senders.Length</span></h4>
+@if (Model.Senders.Length == 0)
+{ <p class="email-scope">Sender addresses not reported.</p> }
+else
+{
+<div class="email-summary-scroll" tabindex="0" role="region" aria-label="Reported sender addresses"><ul class="email-people-list">
+@foreach (var sender in Model.Senders)
+{ <li class="email-person email-sender"><strong>@sender</strong><span>Reported sender</span></li> }
+</ul></div>
+}
+<p class="email-role-note">From, envelope or sending mailbox addresses; identity is not verified.</p>
+</section>
+<section aria-labelledby="email-recipients-title"><h4 id="email-recipients-title">Recipients <span class="count">@Model.Recipients.Length</span></h4>
+@if (Model.Recipients.Length == 0)
+{ <p class="email-scope">Recipient addresses not reported.</p> }
+else
+{
+<div class="email-summary-scroll" tabindex="0" role="region" aria-label="Recipient delivery evidence"><ul class="email-people-list">
+@foreach (var recipient in Model.Recipients)
+{
+    var delivered = recipient.Delivery.Length > 0 && recipient.Delivery.All(value => value.Equals("Delivered", StringComparison.OrdinalIgnoreCase));
+    <li class="email-person @(delivered ? "email-delivered" : recipient.Delivery.Length > 0 ? "email-review" : "")"><strong>@recipient.Address</strong><span>@(recipient.Delivery.Length == 0 ? "Delivery not confirmed" : string.Join(" / ", recipient.Delivery))</span></li>
+}
+</ul></div>
+}
+<p class="email-role-note">Delivery status is reported evidence, not proof of reading.</p>
+</section>
+<section aria-labelledby="email-clicks-title"><h4 id="email-clicks-title">Accounts clicking links <span class="count">@Model.ClickingAccounts</span></h4>
+@if (Model.Clicks.Length == 0)
+{ <p class="email-scope">No matching clicks in the available evidence.</p> }
+else
+{
+<div class="email-summary-scroll" tabindex="0" role="region" aria-label="Link click evidence">
+@foreach (var group in clickGroups)
+{
+    var actions = string.Join(" / ", group.Select(click => click.Action).Distinct(StringComparer.OrdinalIgnoreCase));
+    <details class="email-click-person"><summary><strong>@(group.Key ?? "Account not reported")</strong><span>@group.Count() @(group.Count() == 1 ? "click record" : "click records") · @actions</span></summary>
+    <ul class="email-click-list">
+    @foreach (var click in group)
+    { <li><span class="email-click-action">@click.Action</span><span class="email-click-url">@(click.Url ?? "URL not reported")</span><small>@if (click.Timestamp is { } time) { <time data-cache-time datetime="@time.ToString("O")">@time.ToString("u")</time> } else { <span>Time not reported</span> } / @click.Source</small></li> }
+    </ul></details>
+}
+</div>
+}
+<p class="email-role-note">Includes blocked attempts. Expand an account for URLs and times.</p>
+</section></div>
+</section>
+@foreach (var warning in Model.Warnings) { <p class="notice warning" role="status">@warning</p> }
+@if (Model.LoadedAt is { } loaded) { <p class="email-scope">Microsoft Defender lookup <time data-cache-time datetime="@loaded.ToString("O")">@loaded.ToString("u")</time>. Combined with loaded search evidence.</p> }

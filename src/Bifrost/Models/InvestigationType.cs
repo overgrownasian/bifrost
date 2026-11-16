@@ -13,10 +13,10 @@ public sealed record InvestigationType(InvestigationKind Kind, string Label, str
             "Find device activity, detections and related network evidence.", "Investigated device", "FIELD-LT-042"),
         new(InvestigationKind.IP, "IP Investigation", "IP address", "203.0.113.84",
             "Trace an IP address across source, destination and endpoint records.", "Investigated IP", "203.0.113.84"),
-        new(InvestigationKind.Email, "Email Investigation", "Sender or recipient email", "sender@example.com",
-            "Find sender, recipient and mailbox evidence in ingested email logs.", "Investigated email", "sender@example.net"),
-        new(InvestigationKind.File, "File Investigation", "Filename, path, file ID or hash", "report.pdf",
-            "Find file activity and detections across endpoint and cloud records.", "Investigated file", "report.pdf")
+        new(InvestigationKind.Email, "Email Investigation", "Search value", "sender@example.com",
+            "Find emails by sender, recipient or subject, then select a message to investigate.", "Investigated email", "sender@example.net"),
+        new(InvestigationKind.File, "File Investigation", "Filename, document ID, path or hash", "report.pdf or document ID",
+            "Find a file, then trace its sharing, access and activity across cloud and endpoint records.", "Investigated file", "report.pdf")
     ];
     public static InvestigationType For(InvestigationKind kind) => All.Single(type => type.Kind == kind);
 }

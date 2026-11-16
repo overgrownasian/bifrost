@@ -1,0 +1,73 @@
+@page "/EvidenceLocker/{id}"
+@model Bifrost.Pages.EvidenceLocker.CaseModel
+@{ var detail = Model.Detail; var item = detail.Case; ViewData["Title"] = item.Title; ViewData["MainClass"] = "locker-page"; }
+<a asp-page="Index" class="locker-back">Evidence locker</a>
+<header class="locker-heading"><div><h1>@item.Title</h1><p>@item.OwnerName <span class="locker-badge">@(item.Shared ? "Shared with investigators" : "Private")</span> <span class="locker-badge">@(item.Closed ? "Closed" : "Open")</span></p></div>
+<div class="locker-actions"><a asp-page="Report" asp-route-id="@item.Id" target="_blank" rel="noopener" class="secondary-button">Print / PDF</a><a asp-page-handler="Export" asp-route-id="@item.Id" class="primary-button">Export evidence ZIP</a></div></header>
+@if (!string.IsNullOrEmpty(item.Summary)) { <p class="locker-prose case-summary">@item.Summary</p> }
+<p class="locker-muted">@detail.Evidence.Count(e => !e.Excluded) included records · @(detail.Evidence.Count(e => e.Excluded)) excluded · Updated <time class="locker-time" datetime="@item.UpdatedAt.ToString("O")">@item.UpdatedAt.ToString("u")</time></p>
+@if (Model.IsOwner)
+{
+<details class="panel locker-settings"><summary>Case settings</summary><form method="post" asp-page-handler="Settings" asp-route-id="@item.Id" data-locker-form>
+<input type="hidden" name="Version" value="@item.Version" /><label for="settings-title">Case name</label><input id="settings-title" name="Title" value="@item.Title" required maxlength="160" />
+<label for="settings-summary">Summary</label><textarea id="settings-summary" name="Summary" maxlength="8000" rows="3">@item.Summary</textarea>
+<label class="locker-check"><input type="checkbox" name="Shared" value="true" checked="@item.Shared" />Share with all investigators in this deployment</label><p class="locker-muted">Shared investigators can read, export, add evidence, and edit notes and story sections. Only you can change these settings.</p>
+<label class="locker-check"><input type="checkbox" name="Closed" value="true" checked="@item.Closed" />Close case (retain evidence and prevent further edits)</label>
+<button type="submit" class="secondary-button">Save settings</button><p data-form-status role="status"></p></form></details>
+}
+@if (item.Closed) { <p class="notice">This case is closed. Its owner can reopen it in Case settings.</p> }
+<div class="locker-workbench">
+<section class="panel locker-story" aria-labelledby="story-heading"><div class="section-heading"><h2 id="story-heading">The story</h2><span>Investigator interpretation</span></div>
+<p class="locker-muted locker-inset">Arrange your findings here. Evidence references connect each section to the original timeline.</p>
+@if (item.Story.Length == 0) { <p class="locker-inset">Start with what prompted the investigation, then connect the evidence to what happened.</p> }
+@foreach (var chapter in item.Story)
+{
+<article class="locker-story-section"><h3>@chapter.Title</h3><p class="locker-prose">@chapter.Text</p><p class="locker-references">
+@foreach (var id in chapter.EvidenceIds) { var evidence = detail.Evidence.First(e => e.Id == id); <a href="#evidence-@evidence.Number">E@(evidence.Number)</a> }
+</p>
+@if (!item.Closed)
+{
+<details><summary>Edit section / order</summary><form method="post" asp-page-handler="Story" asp-route-id="@item.Id" data-locker-form>
+<input type="hidden" name="Version" value="@item.Version" /><input type="hidden" name="SectionId" value="@chapter.Id" />
+<label for="title-@chapter.Id">Heading</label><input id="title-@chapter.Id" name="Title" value="@chapter.Title" required maxlength="160" />
+<label for="text-@chapter.Id">Finding or explanation</label><textarea id="text-@chapter.Id" name="Text" rows="5" required maxlength="8000">@chapter.Text</textarea>
+<label for="refs-@chapter.Id">Supporting evidence (select one or more)</label><select id="refs-@chapter.Id" name="EvidenceIds" multiple size="4">
+@foreach (var evidence in detail.Evidence.Where(e => !e.Excluded)) { <option value="@evidence.Id" selected="@chapter.EvidenceIds.Contains(evidence.Id)">E@(evidence.Number) — @evidence.Snapshot.Event.Title</option> }
+</select><div class="locker-actions"><button name="StoryAction" value="save" class="secondary-button">Save section</button><button name="StoryAction" value="up" class="quiet-button" formnovalidate disabled="@(chapter == item.Story.First())" aria-label="Move @chapter.Title earlier">Move up</button><button name="StoryAction" value="down" class="quiet-button" formnovalidate disabled="@(chapter == item.Story.Last())" aria-label="Move @chapter.Title later">Move down</button><button name="StoryAction" value="remove" class="quiet-button" formnovalidate>Remove section</button></div><p data-form-status role="status"></p></form></details>
+}
+</article>
+}
+@if (!item.Closed)
+{
+<details class="locker-inset" open="@(item.Story.Length == 0)"><summary>Add a story section</summary><form method="post" asp-page-handler="Story" asp-route-id="@item.Id" data-locker-form>
+<input type="hidden" name="Version" value="@item.Version" /><label for="story-title">Heading</label><input id="story-title" name="Title" required maxlength="160" placeholder="What happened?" />
+<label for="story-text">Finding or explanation</label><textarea id="story-text" name="Text" required maxlength="8000" rows="5" placeholder="Explain what the evidence shows and what remains uncertain."></textarea>
+<label for="story-evidence">Supporting evidence (select one or more)</label><select id="story-evidence" name="EvidenceIds" multiple size="4">
+@foreach (var evidence in detail.Evidence.Where(e => !e.Excluded)) { <option value="@evidence.Id">E@(evidence.Number) — @evidence.Snapshot.Event.Title</option> }
+</select><button type="submit" class="primary-button">Add section</button><p data-form-status role="status"></p></form></details>
+}
+</section>
+<section class="panel locker-timeline" aria-labelledby="case-timeline-title"><div class="section-heading"><h2 id="case-timeline-title">Evidence timeline</h2><span>Oldest first / local time</span></div>
+@if (detail.Evidence.Count == 0) { <div class="empty-state"><h3>Gather the records that matter</h3><p>Open an investigation, select a record, and choose Save to case.</p><a asp-page="/Index" asp-route-kind="user">Open an investigation</a></div> }
+@foreach (var evidence in detail.Evidence.OrderBy(e => e.Snapshot.Event.Timestamp is null).ThenBy(e => e.Snapshot.Event.Timestamp).ThenBy(e => e.Number))
+{
+var snapshot = evidence.Snapshot; var record = snapshot.Event;
+<article id="evidence-@evidence.Number" class="locker-record @(evidence.Excluded ? "locker-excluded" : "")"><header><span class="locker-evidence-id">E@(evidence.Number)</span><time class="locker-time" datetime="@record.Timestamp?.ToString("O")">@(record.Timestamp?.ToString("u") ?? "Event time not reported")</time>@if(evidence.Excluded){<span class="locker-badge">Excluded from report</span>}</header>
+<h3>@record.Title</h3><p class="locker-muted">@(record.Provider ?? record.Source) / @record.KindLabel / @record.Severity</p><p class="locker-prose">@record.Summary</p>
+@if (!string.IsNullOrEmpty(evidence.Note)) { <blockquote class="locker-annotation"><strong>Investigator note</strong><p class="locker-prose">@evidence.Note</p></blockquote> }
+<details><summary>Evidence details and provenance</summary><dl class="locker-facts"><dt>Account</dt><dd>@(record.Account ?? "Not reported")</dd><dt>Devices</dt><dd>@string.Join(", ",record.Devices)</dd><dt>IP addresses</dt><dd>@string.Join(", ",record.Ips)</dd><dt>Source</dt><dd>@record.Source</dd><dt>Collected through</dt><dd>@snapshot.Origin</dd><dt>Search</dt><dd>@snapshot.Query.Kind / @snapshot.Query.Account</dd><dt>Search window</dt><dd><time class="locker-time" datetime="@snapshot.Query.Start?.ToString("O")">@snapshot.Query.Start?.ToString("u")</time> to <time class="locker-time" datetime="@snapshot.Query.End?.ToString("O")">@snapshot.Query.End?.ToString("u")</time></dd><dt>Loaded</dt><dd><time class="locker-time" datetime="@snapshot.LoadedAt.ToString("O")">@snapshot.LoadedAt.ToString("u")</time></dd><dt>Saved</dt><dd><time class="locker-time" datetime="@snapshot.CapturedAt.ToString("O")">@snapshot.CapturedAt.ToString("u")</time> by @snapshot.CapturedBy</dd><dt>Original SHA-256</dt><dd><code>@evidence.RawSha256</code></dd><dt>Snapshot SHA-256</dt><dd><code>@evidence.SnapshotSha256</code></dd>
+@foreach(var fact in record.Facts) { <dt>@fact.Label</dt><dd>@if(fact.Timestamp is { } timestamp){<time class="locker-time" datetime="@timestamp.ToString("O")">@timestamp.ToString("u")</time>}else{@fact.Value}</dd> }
+</dl><p class="locker-muted">Hashes verify the saved bytes. Enrichment is a snapshot of the loaded result, not a new lookup or proof of source authenticity.</p><details><summary>Captured enrichment and coverage</summary><pre>@System.Text.Json.JsonSerializer.Serialize(snapshot.Context, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })</pre></details></details>
+<details class="locker-original" data-raw-url="@Url.Page("Case", "Raw", new { id = item.Id, evidenceId = evidence.Id })"><summary>Original JSON</summary><pre tabindex="0"></pre></details>
+<a asp-page-handler="Raw" asp-route-id="@item.Id" asp-route-evidenceId="@evidence.Id" class="text-button">Download original JSON</a>
+@if (!item.Closed)
+{
+<details><summary>Annotate / include in report</summary><form method="post" asp-page-handler="Annotate" asp-route-id="@item.Id" data-locker-form><input type="hidden" name="Version" value="@item.Version" /><input type="hidden" name="EvidenceId" value="@evidence.Id" /><label for="note-@evidence.Id">Investigator note</label><textarea id="note-@evidence.Id" name="Note" rows="3" maxlength="8000">@evidence.Note</textarea><label class="locker-check"><input name="Excluded" type="checkbox" value="true" checked="@evidence.Excluded" />Exclude from the printable report</label><p class="locker-muted">The original remains in the locker and ZIP export. Remove story references first if excluding a record.</p><button type="submit" class="secondary-button">Save annotation</button><p data-form-status role="status"></p></form></details>
+}
+</article>
+}
+</section></div>
+<details class="panel locker-history"><summary>Case history — @detail.Audit.Count entries</summary><p class="locker-muted">Latest 50 changes and exports. The ZIP contains the complete history.</p>
+@foreach(var entry in detail.Audit.TakeLast(50).Reverse()) { <details><summary><time class="locker-time" datetime="@entry.At.ToString("O")">@entry.At.ToString("u")</time> — @entry.Action — @entry.Actor</summary><pre>@entry.Details</pre></details> }
+</details>
+@section Scripts { <script src="~/js/evidence-locker.js" asp-append-version="true" defer></script> }

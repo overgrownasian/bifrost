@@ -2,9 +2,9 @@
 
 **Bridged Identity Framework for Rapid Operational Security**
 
-A read-only investigation workbench built with ASP.NET Core Razor Pages,
+A security investigation workbench with read-only source connections, built with ASP.NET Core Razor Pages,
 C#, CSS and plain JavaScript. The sidebar provides User, Device, IP, Email and
-File Investigation, plus Connections. Every investigation uses the shared
+File Investigation, plus Evidence locker and Connections. Every investigation uses the shared
 timeline, raw evidence inspector, local times and network filters.
 
 | Investigation | Search |
@@ -12,13 +12,74 @@ timeline, raw evidence inspector, local times and network filters.
 | User | Username or email text in ingested records; includes Recent sign-ins and All Safe Links clicks from Microsoft Graph. |
 | Device | Reported hostname, including a short name matching a fully qualified hostname. |
 | IP | One IPv4 or IPv6 address, matched exactly across source, destination and endpoint evidence. |
-| Email | Sender, recipient or mailbox-owner email address in ingested email fields. |
+| Email | Find messages by sender address, recipient address or a phrase in the subject, then select a message to investigate. |
 | File | Exact filename, full path, file ID, or reported MD5/SHA-1/SHA-256 hash. |
 
 Routes are `/investigate/user`, `/investigate/device`, `/investigate/ip`,
 `/investigate/email` and `/investigate/file`; `/` remains the user view. All require
 the existing investigator role and antiforgery protection. Mobile navigation
 expands under **Investigations and connections**.
+
+Email Investigation starts with a message list: choose **Sender**, **Recipient**
+or **Subject contains**, enter an address or subject phrase and choose **Find emails**.
+Addresses match exactly, ignoring case; subjects match a phrase, ignoring case.
+With Microsoft Graph connected, the initial search queries both Adlumin and
+Microsoft Defender `EmailEvents`, so normal delivered messages can appear even
+when they are absent from Adlumin's collected audit records. The list shows the
+sources searched; unavailable or incomplete Defender coverage produces a warning.
+Both sources use the same search field and exact time window, run concurrently,
+and preserve separate evidence records grouped by message ID.
+Each row shows the subject, sender, observed recipients, latest evidence time and
+record count. Select a subject to open its timeline and inspector; **Back to emails**
+restores the cached list and page. Network message IDs group records; an internet
+message ID joins that group only when its association is unambiguous. Matching
+subjects alone never merge messages, and records without IDs stay separate.
+The selected message opens **Connected evidence** with reported senders, recipient
+delivery status, and clicking accounts in separate columns. Expand a clicking account
+to inspect its URLs, actions and local times. Repeated addresses merge within each
+role; sender headers and envelope addresses do not verify who authored a message.
+This people view replaces the email's device/IP diagram, updates with the summary,
+and stays independent of the timeline filters below it. The summary also shows
+**SPF, DKIM and DMARC**. Loaded audit
+`AuthDetails` and Defender `AuthenticationDetails` are supported; missing checks
+stay unknown and conflicting results are shown together. Recipient addresses and
+successful sends alone do not establish delivery. Click attempts include blocks
+and overrides; a blocked attempt does not establish that the destination opened.
+
+When Graph is configured, the summary automatically retrieves matching `EmailEvents`
+and `UrlClickEvents` through the existing Defender hunting connection. It uses the
+selected message ID and investigation time window, across all recipients; an
+internet-only ID must resolve to one network message before click lookup. The
+queries need **Microsoft Graph application permission `ThreatHunting.Read.All`**,
+admin consent and Defender for Office 365 hunting availability—the same permission
+as All Safe Links clicks. No mailbox bodies or `Mail.Read` permission are needed.
+See Microsoft's [EmailEvents schema](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table)
+and [click schema](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table).
+
+Summary lookup runs separately from the timeline, with a 120-second server budget,
+a 2,000-record cap per table and explicit partial/error notices. A window up to
+seven days within the last 30 days is supported. The summary is cached privately
+until its parent investigation expires; **Refresh summary** repeats only that lookup.
+Without Graph or a message ID, only loaded evidence is summarized. Missing clicks
+mean none were observed, not that nobody clicked. The timeline still contains the
+original search records; the summary can include additional Graph recipients/clicks.
+`MailItemsAccessed` remains excluded from Email Investigation.
+
+File Investigation accepts an exact **filename, document ID, full path or hash**.
+Choose a document when multiple files match; identical names do not merge files.
+In a user event inspector, **Investigate file** opens the reported document and
+loads its Adlumin history across all users in the same time window. Native IDs
+keep renamed files together. The file overview shows hosting/location, reported
+owners and creation evidence, sharing changes, and observed access. Filters isolate
+sharing, access, changes, creation and deletion; original logs remain inspectable.
+
+**Check current access** separately reads present metadata and permissions from
+Microsoft Graph or Google Drive. It does not download file contents or modify
+sharing. Microsoft site resolution requires `Sites.Read.All` application permission
+with admin consent (or appropriate selected-site grants). Google needs a Drive
+service-account connection with `drive.metadata.readonly`; the configured account
+must be able to access the file. Missing access stays unverified. Setup is on
+Connections and in the [file investigation plan and documentation](docs/file-investigation.md).
 
 Completed investigations are cached in server memory for 30 minutes per signed-in
 investigator. Back, reload and the sidebar reopen saved evidence without querying
@@ -36,11 +97,36 @@ earlier under pressure. Expiration or a server restart removes saved results;
 unavailable entries show a new-search prompt. Graph sign-in and Safe Links dialogs
 remain independent on-demand queries. This cache is for navigation, not archival storage.
 
+The **Evidence locker** preserves selected records in durable, private-by-default
+cases. Choose **Save to case** in an event inspector or Graph evidence view, then
+add annotations and ordered story sections linked to the chronological timeline.
+Cases can be shared with the deployment's investigators, closed/reopened, printed
+or exported as a ZIP with originals, capture context, CSV, history and SHA-256
+hashes. [Evidence locker documentation](docs/evidence-locker.md) covers access,
+storage paths, limits and backups. The SQLite database stays outside the checkout
+and deployment releases; backups must be configured separately.
+
 These searches use the configured Adlumin feeds, including normalized and embedded
 provider records. Email searches use ingested mail metadata; file searches use
 reported file fields. Results depend on provider coverage and existing query limits.
 New investigations do not add mailbox, file-storage or endpoint-console permissions.
 Unknown or unsupported fields may remain only in raw evidence.
+
+iboss web-filter CEF records are recognized on Adlumin's general feeds as well as
+the firewall feed. `suser` supplies the reported account; an explicit `subjectId`
+also supports user matching. URL/device-name mentions do not associate a record
+with a user. Timeline entries show the action, destination, request method,
+categories and policy group. The inspector adds the full request, client/public/
+private IPs, device, byte counts, duration, threat/DLP flags and provider metadata.
+The outside-network filter uses client IPs, not the destination website. Native
+iboss request time is interpreted as UTC and shown separately from Adlumin's event
+time, in the viewer's local timezone. Routine blocks are activity; explicit malware,
+command-and-control and DLP events are detections. Original records are unchanged.
+Select **Web Browsing** in User Behavior to filter the timeline to that user's
+iboss web requests, with allowed/blocked outcomes and destination sites in the
+titles. Counts are request records, not unique sites or confirmed page visits;
+iboss administrative audit records are excluded. The filter combines with the
+existing network, source and record-type filters.
 
 Choose **Custom range…** under **Time range** to use calendar/date-time pickers
 for an exact start and end. This works across all five investigation types,
@@ -305,6 +391,106 @@ Literal dotted keys and nested dotted paths are supported. String timestamps mus
 parse as dates; unknown timestamps stay unknown and are excluded from the chart.
 Other missing fields remain “Not mapped.” Original JSON is preserved.
 
+User investigations accept matches in account/participant fields, including native
+actors, affected accounts, mailbox owners, senders, recipients and sharing targets.
+Bare usernames match complete account names in UPN or domain-qualified forms;
+qualified searches retain their domain. Filenames, subjects, URLs and narrative
+text alone do not qualify. Adlumin's text query only supplies candidates for this
+local check. Narrative-only references without an identity field are excluded.
+Keep raw telemetry diagnostics outside synced workspaces; this development
+environment uses the user's .codex/scratch/bifrost-telemetry directory.
+
+In User Investigation, select a mail-related event and choose **Investigate email**
+beside **Save to case**. A usable network message ID (preferred) or internet message
+ID opens the selected message immediately from loaded evidence, with the same time
+window. The existing Defender summary lookup loads recipients, clicks and
+authentication by ID. **Refresh evidence** searches for additional logs using that
+exact ID. An internet ID associated with multiple message groups opens a chooser.
+Without a usable ID, the action offers subject/sender/recipient search. Mail-access
+records can offer their listed subjects, while MailItemsAccessed remains excluded
+from email results. The direct action resolves the original event from the
+investigator's private cache and requires antiforgery protection.
+
+Common Adlumin records also receive these timeline and inspector details:
+
+- **Adlumin detections:** detection ID, status, acknowledgement and reported
+  narrative. Embedded Entra risk evidence adds affected user, client IP, risk
+  type/state/level, location, user agent, techniques and separate activity/detection
+  times. Risk assessments do not count as successful or failed authentication.
+- **Defender alerts/incidents:** native title, status, severity, classification,
+  determination, techniques and affected accounts/devices/IPs, with per-alert and
+  per-evidence verdict/remediation details. Associated IPs are not automatically
+  treated as sign-in sources. The inspector shows at most 20 alerts and 30 evidence
+  entries, with a notice when the unchanged raw record contains more.
+- **OneDrive/SharePoint:** application, platform, managed-device state, folder,
+  item/site IDs, request method and client correlation. IP-shaped device labels
+  remain reported labels, not physical device identities.
+- **Inbox rules:** name, sender/subject conditions, forwarding/redirect targets,
+  move/copy folder, delete/mark-read/stop-processing flags. These describe rule
+  configuration, not proof that the rule processed any messages.
+- **Microsoft 365 alerts:** alert/policy metadata, affected account and reported
+  time window. Email-send-limit alerts show internal/external recipient totals
+  separately from the service actor and individual sent-message counts.
+- **Windows DNS debug records:** decoded query, record type, received/sent
+  direction, peer, server, transaction and response code when the packet is a
+  response. Query flags are not proof of a returned answer. Original DNS debug-log
+  timestamps without a zone are labeled as such; the collector timestamp remains
+  the timeline time. The queried domain does not become a device node.
+
+The same Defender mapping applies to endpoint records from azure_windef_alerts
+and azure_windef_incidents. Message evidence includes subject, sender, recipient,
+delivery, message IDs and URLs; each entity retains its own verdict/remediation
+state. A single related message enables **Investigate email** without guessing
+which message to use when an alert contains several.
+
+Microsoft 365 AlertEntityGenerated records explain the reported click outcome and
+later verdict changes. AirInvestigationData records show the investigation state,
+related alert/entities and supplied action states. These appear as detections and
+do not add sign-in, email-send or click counts. Security records sampled for vcolson
+included two AIR payloads truncated by Adlumin at 10,000 characters. Only complete
+top-level fields are recovered; partial action arrays are omitted, a completeness
+notice is displayed, and the original truncated JSON is preserved. Mail relay and
+otherwise untyped evidence IPs are not assumed to be authentication sources.
+
+Detection payloads can be JSON or Python-style literal data. Bifrost uses a bounded,
+non-evaluating parser and rejects malformed, duplicate-key, executable or oversized
+payloads. Parse failures retain the readable wrapper and original JSON. No actions
+described in a detection are executed. AudioCodes SIP logs are intentionally unchanged.
+
+This coverage was checked against a 1,873-record live Adlumin sample on November 13,
+2026 (recent endpoint/firewall/detection pages and two user-focused endpoint queries),
+plus synthetic edge cases. It is not a complete tenant inventory. Field semantics
+follow Microsoft's [audit schema](https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema),
+[riskDetection](https://learn.microsoft.com/en-us/graph/api/resources/riskdetection?view=graph-rest-1.0),
+[Defender alerts](https://learn.microsoft.com/en-us/graph/api/resources/security-alert?view=graph-rest-1.0)
+and [DNS logging](https://learn.microsoft.com/en-us/windows-server/networking/dns/dns-logging-and-diagnostics).
+
+Silverfort Admin Console CEF records receive provider-specific enrichment:
+
+- `NewIncident`: affected accounts, resource, status, incident window, reported
+  authentication count, narrative and IDs. Impossible-travel narrative IPs join IP
+  enrichment and pivots with explicit provenance; they are not treated as structured
+  login sources. Other incident kinds use the same envelope, including brute force,
+  denied MFA, repeated MFA prompts, flagged IPs, Kerberoasting and lateral movement.
+- `Authentication` / `ServiceAccount`: account, source and destination, protocol,
+  service, request result, risk, policy, mode and MFA details when supplied.
+  A deny policy alone does not imply a denied request.
+- `MFA`: response and request result shown separately; this step does not add another
+  authentication attempt to the behavior count.
+- `EntityRiskLevel`: previous/new risk and entity name without guessing its type.
+- `Audit`: readable system audit message and actor when present.
+- `DailyInsights`: aggregate snapshot, excluded from individual activity counts.
+
+Incident records are detections; risk changes and system audits remain activity.
+Collector addresses never become client devices or authentication sources. Native
+event times and incident windows use the existing local-time display; the raw record
+is unchanged. Numeric severity values are retained without guessing their scale.
+Mappings were verified against supplied/live Adlumin records and Microsoft's
+[Silverfort incident rules](https://github.com/Azure/Azure-Sentinel/tree/master/Solutions/Silverfort/Analytic%20Rules)
+and [Silverfort workbook](https://github.com/Azure/Azure-Sentinel/blob/master/Solutions/Silverfort/Workbooks/SilverfortWorkbook.json).
+Authentication, MFA and daily-insight variants have synthetic coverage; the live
+sample contained incidents, risk changes, service-account requests and audits.
+
 Supported list envelopes are a root array, data/results/records arrays, or
 hits.hits. Elasticsearch _source is used for mapping while the complete hit is
 preserved. Both total_count and total_records metadata are honored. Unknown
@@ -377,7 +563,9 @@ activity chart were verified. The updated controls also fit a 375-pixel viewport
 ### Microsoft 365 evidence
 
 Exchange **MailItemsAccessed** rows distinguish **Bind** message access from
-folder **Sync** using the reported `MailAccessType`. The title previews a subject
+folder **Sync** using the reported `MailAccessType`. Email Investigation excludes
+these events; they remain available in User Investigation and other matching
+investigations. The title previews a subject
 or sync folder; the summary shows the reported client, folder, listed message
 entries and result. The inspector keeps folder/message associations with numbered
 subjects, message/item IDs, sizes, reported item times and client request IDs,
@@ -427,10 +615,47 @@ not applied does not become enforced because its authentication strength was
 satisfied. Applied policies and report-only evaluations are shown separately;
 inactive policy counts keep the inspector readable.
 
+Adlumin can truncate embedded Entra sign-ins at 25,000 characters. For the
+`azure_auditlogs_signins` feed, Bifrost recovers fully received top-level JSON
+fields, flags the source as incomplete in the timeline and inspector, and leaves
+partial objects and values unknown. Malformed JSON is not repaired; the original
+record remains unchanged. The same 1 MiB bound applies to this recovery.
+Code 70044 is labeled **Sign-in session expired**, with the reported failure
+reason ahead of the MFA and Conditional Access context.
+
 Directory audits distinguish the initiating user/application from affected
 resources and list changed property names. File and mail audit records expose
 the operation, actor, file/resource, mailbox owner and reported result when
 available. Unified audit ResultStatus is not treated as authentication success.
+Entra STS audit records (`UserLoggedIn`, `UserLoginFailed`, or record type 15)
+show the sign-in outcome and `ErrorNumber`/`ErrorCode` ahead of the separate
+audit/HTTP result. A 53003 / BlockedByConditionalAccess event is labeled **Sign-in
+blocked by Conditional Access**, even when ResultStatus says Success. Code 70016
+remains authorization pending. This follows Microsoft's [STS result semantics](https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema)
+and [Conditional Access errors](https://learn.microsoft.com/en-us/entra/identity/conditional-access/troubleshoot-conditional-access).
+Name/value arrays and flattened fields expose OS, browser, user agent, reported
+compliance/management, device name/ID, session and inter-/intra-system IDs, request
+type and the raw authentication-method code. A false `IsCompliantAndManaged`
+does not establish that the device is unmanaged. Policy names and MFA results
+are not inferred from these fields. The known Microsoft Graph resource ID is
+labeled separately from the requesting application; unknown app IDs stay visible
+without guessing their names or making additional API calls. Sign-in titles use
+the reported application name, or **Bifrost** when its application ID matches this
+deployment's `AzureAd:ClientId`. STS summaries identify the resource separately;
+Microsoft Graph is never substituted for an unknown requesting application.
+An unnamed application can inherit a reported name from another authentication
+record with the exact same application ID in the current investigation. The
+inspector identifies that source record; conflicting names remain unresolved.
+This needs no extra API permissions and never copies sign-in outcomes between
+records. Audit actor UPNs are used when `UserId` is absent and the actor is unique.
+Native audit IDs remain separate from Graph sign-in IDs in stored evidence.
+The timeline groups Entra sign-in and STS audit records only when their native
+attempt ID and account match exactly, including Adlumin-only pairs. Correlation
+IDs, session IDs and nearby timestamps are never used to join attempts. Each row
+shows its original-log count; the inspector's **Original log** selector switches
+between each source's details and untouched JSON. The detailed Entra sign-in is
+preferred for the row, while detection severity and outside-network evidence
+from either source remain visible. **Save to case** retains every original log.
 Defender TIMailData records expose subject, senders, recipients, reported verdict,
 delivery action/location and detection method. Explicit Phish/Malware verdicts
 join detections without assigning a severity or inferring that mail was blocked.
@@ -443,6 +668,22 @@ and [Office 365 audit schema](https://learn.microsoft.com/en-us/office/office-36
 Unrecognized operations retain their original name; unmapped fields remain in
 the raw record. This is normalization of retrieved evidence, not a direct Graph
 or Defender query or a current security-state assessment.
+
+In **IP Investigation**, Connected evidence places the investigated IP between
+associated users/accounts and devices. Each node counts matching records and
+filters the timeline when selected; selecting it again clears that filter.
+Accounts come from the normalized account/actor field, excluding explicit
+reporting-service identities. Arbitrary recipients or addresses inside raw JSON
+are not treated as users. Matching ignores case and surrounding whitespace but
+does not assume a username and an email alias represent the same account.
+Microsoft records use an explicit `userPrincipalName` when supplied, so a risk
+record's display label and that account's sign-ins group under the same UPN.
+IP-valued host fields stay IP evidence; collector-generated browser/OS descriptions
+are not device identities. Original labels and client details remain in the inspector.
+The outside-network toggle limits users, devices and counts to outside-source
+activity. **All related entities** includes the complete user, device and IP lists,
+including entries beyond the four shown on each side. Associations describe
+co-occurrence in evidence, not ownership of an IP or proof that a person used it.
 
 Verification: 77 automated checks passed. Live browser searches returned 2,072
 records for directory/file inspection and 165 records for sign-in/mail inspection,
@@ -660,7 +901,12 @@ The current feed does not establish historical routing or the user's original IP
 Investigations check downloaded [Spamhaus DROP IPv4/IPv6](https://www.spamhaus.org/blocklists/do-not-route-or-peer/)
 and [blocklist.de](https://www.blocklist.de/en/export.html) lists locally, plus
 [IPsum level 3](https://github.com/stamparm/ipsum) (at least three upstream lists),
-and [FireHOL Level 1](https://iplists.firehol.org/firehol_level1.html). Matches
+and [FireHOL Level 1](https://iplists.firehol.org/firehol_level1.html). The catalog also
+includes four [X4B VPN/datacenter lists](https://github.com/X4BNet/lists_vpn), with
+separate IPv4 and IPv6 checks for each, and [TweetFeed IPs](https://github.com/0xDanielLopez/TweetFeed).
+All ten lists appear in the collapsed Matched X/Y summary and expanded per-list
+checks. X4B matches identify VPN or hosting infrastructure, not malicious activity;
+TweetFeed supplies community-reported IP indicators from its 30-day blocklist. Matches
 appear in the timeline and IP network context; IP Investigation also shows a
 reputation summary when Adlumin returns no events. Sources, matched CIDRs, dates,
 and stale copies remain visible. A no-match is never a safe verdict, and current
@@ -668,7 +914,7 @@ intel is not evidence of historical reputation. Original event severity and raw
 records are preserved. Local checks also cover configured internal public IPs;
 external reputation checks skip internal, private and special-use addresses.
 
-The investigation summary and selected event summary show **IP Reputation Lists:
+The selected event summary shows **IP Reputation Lists:
 Clear** or **Matched**. Clear applies only to the checked public IPs in loaded
 evidence when all enabled lists are current and none match. Incomplete coverage,
 disabled checks and private-only evidence have separate labels. A match in any
@@ -681,15 +927,19 @@ status, while private addresses show Not applicable. Each enabled list shows Cle
 coral, or an explicit stale/unavailable/refresh-failed status in amber. Matched
 rows retain stale-copy warnings, CIDRs, source attribution and dates.
 Matched IPs in Connected evidence and All related entities use orange-yellow
-text, borders and graph links, with a Threat-list match label and source names
+text, borders and graph links, with an IP list match label and source names
 on hover. The warning remains visible when the IP is selected or filtered.
 
 Connections shows source health, indicator counts, attribution and a refresh button.
 Background refresh checks Spamhaus and FireHOL hourly,
-blocklist.de every 30 minutes, and IPsum every six hours.
-Manual refresh has a five-minute minimum interval. Source publication and download
+blocklist.de and TweetFeed every 30 minutes, IPsum every six hours, and X4B daily.
+Manual refresh has a five-minute minimum interval (15 minutes for TweetFeed).
+Source publication and download
 ages both matter: Spamhaus, IPsum and FireHOL become stale after 48 hours;
-blocklist.de after six hours.
+blocklist.de and TweetFeed after six hours. X4B becomes stale 48 hours after its
+last download; its raw files have no publication timestamp, so this remains
+unreported rather than being replaced with the download time. TweetFeed's
+`Updated` header takes precedence over HTTP `Last-Modified`.
 Missing or failed sources make no-match coverage incomplete. Valid downloaded
 copies are atomically saved under `App_Data/reputation` and survive restarts;
 failed updates retain the previous copy. Files retain the original data and
@@ -698,7 +948,8 @@ rows, accepts valid duplicate indicators without double counting, and uses fixed
 HTTPS source URLs with redirects disabled. Demo mode never downloads sources.
 
 Server settings under `IpReputation` include `Enabled`, `Spamhaus`, `BlocklistDe`,
-`Ipsum`, and `Firehol`, all enabled by default. Disable a source when its coverage
+`Ipsum`, `Firehol`, `X4BVpn`, `X4BDatacenter`, and `TweetFeed`, all enabled by
+default. Each X4B setting controls both address families. Disable a source when its coverage
 or terms do not suit a deployment. Aggregators overlap other sources, so multiple
 matches are not necessarily independent reports. FireHOL includes unallocated/bogon
 ranges; membership does not prove observed abuse. These feeds need no API keys.
@@ -887,6 +1138,17 @@ the school IP resolved to Utah Education Network / AS210. See the official
 [batch API](https://ipinfo.io/developers/batch-enrichment-api).
 
 ## IIS deployment
+
+For an interactive installation, use [Install-Bifrost.ps1](deploy/Install-Bifrost.ps1)
+from an extracted publish bundle in elevated **64-bit Windows PowerShell 5.1** on
+Windows Server 2019 or later. It prompts for hostname/certificate, Entra and
+Adlumin credentials, provisions IIS and protected storage, and deploys with a
+health check. Have production DNS and a trusted HTTPS certificate ready first.
+See the [installation guide](docs/iis-deployment.md#interactive-installation)
+for prerequisites, Entra callbacks, migration and future GitHub deployments.
+The installer and its supporting scripts are included in new CI artifacts.
+
+For manual provisioning:
 
 First check the actual Windows Server:
 

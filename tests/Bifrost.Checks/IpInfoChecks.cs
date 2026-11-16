@@ -87,11 +87,12 @@ internal static class IpInfoChecks
             check(failure.EnrichmentWarnings.Single().Contains(expected) && failedHandler.Bodies.Count == 1,
                 "IPinfo " + expected + " failure is bounded and retains the investigation");
         }
-        using var cappedHandler = new Stub(Json("{}"));
+        var cappedAddresses = Enumerable.Range(1, 101).Select(i => "8.8.0." + i).ToArray();
+        using var cappedHandler = new Stub(Json(JsonSerializer.Serialize(cappedAddresses.Take(100).ToDictionary(ip => ip, ip => new { ip, country_code = "US" }))));
         using var cappedService = new IpInfoService(cappedHandler, Options.Create(new IpInfoOptions { ApiKey = "test" }), networks);
-        var capped = await cappedService.EnrichAsync(Result(Enumerable.Range(1, 101).Select(i => "8.8.0." + i).ToArray()), default);
+        var capped = await cappedService.EnrichAsync(Result(cappedAddresses), default);
         check(JsonDocument.Parse(cappedHandler.Bodies.Single()).RootElement.GetArrayLength() == 100 && capped.IpDetails["8.8.0.101"].Status == "limited" &&
-            capped.EnrichmentWarnings.Any(w => w.Contains("100 uncached")), "IPinfo batches cap uncached lookups and explicitly mark remaining addresses");
+            capped.EnrichmentWarnings.Count == 0, "IPinfo caps uncached lookups without a page warning and marks remaining addresses individually");
         using var timeoutHandler = new Stub { Timeout = true };
         using var timeoutService = new IpInfoService(timeoutHandler, Options.Create(new IpInfoOptions { ApiKey = "test" }), networks);
         var timedOut = await timeoutService.EnrichAsync(Result("8.8.8.8"), default);

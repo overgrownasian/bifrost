@@ -1,0 +1,17 @@
+@model Bifrost.Models.InvestigationResult
+<dialog id="email-investigation-dialog" class="ip-investigation-dialog" aria-labelledby="email-investigation-title" aria-describedby="email-investigation-description">
+<form method="post" asp-page="/Index" asp-route-kind="email" id="email-investigation-form">
+<h2 id="email-investigation-title">Investigate email</h2>
+<p id="email-investigation-description">Find emails using details from this event and the same time window. Choose a message from the results to investigate it.</p>
+<label for="email-investigation-target">Search by</label>
+<select id="email-investigation-target" required autofocus></select>
+<p class="email-investigation-value" id="email-investigation-value"></p>
+<input type="hidden" name="Query.Kind" value="Email" />
+<input type="hidden" name="Query.EmailField" id="email-investigation-field" />
+<input type="hidden" name="Query.Account" id="email-investigation-account" />
+<input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Start.ToString("O")" />
+<input type="hidden" name="Query.End" value="@Model.End.ToString("O")" />
+<div class="ip-investigation-actions"><button type="button" class="secondary-button" id="cancel-email-investigation">Cancel</button><button type="submit" class="primary-button" id="confirm-email-investigation">Find emails</button></div>
+</form>
+</dialog>

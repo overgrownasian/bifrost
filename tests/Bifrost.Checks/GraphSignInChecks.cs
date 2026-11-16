@@ -43,6 +43,9 @@ internal static class GraphSignInChecks
             result.Events.Single(e => e.Id == "graph:second").Title == "Sign-in authorization pending: Bifrost" &&
             result.Events.All(e => e.Raw.GetProperty("extra").GetString()!.StartsWith("<img") && e.Ips.Single() == "192.0.2.1" && e.Devices.Single() == "WS-01" && !e.IsDetection),
             "Graph reuses sign-in interpretation, preserves raw evidence and keeps distinct provenance");
+        using var unnamedClient = new Stub(Token(), Json(Page(Record().Replace("\"appDisplayName\":\"Bifrost\"", "\"appId\":\"22222222-2222-2222-2222-222222222222\""))));
+        check((await Service(unnamedClient).SearchAsync(Query(), default)).Events.Single().Title == "Sign-in succeeded: Bifrost",
+            "Graph sign-ins can identify the configured Bifrost application when its display name is absent");
 
         using var invalid = new Stub();
         await Service(invalid).SearchAsync(Query("alex"), default);

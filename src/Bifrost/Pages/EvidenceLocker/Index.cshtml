@@ -1,0 +1,22 @@
+@page "/EvidenceLocker"
+@model Bifrost.Pages.EvidenceLocker.IndexModel
+@{ ViewData["Title"] = "Evidence locker"; ViewData["MainClass"] = "locker-page"; }
+<header class="locker-heading"><div><h1>Evidence locker</h1><p>Gather records, connect the timeline, and write the story.</p></div><a asp-page="/Index" asp-route-kind="user" class="secondary-button">Investigate</a></header>
+@if (Model.Error is { } error) { <p class="notice warning" role="alert">@error</p> }
+else
+{
+<details class="panel locker-create" open="@(Model.Cases.Count == 0)"><summary>Create a case</summary>
+<form method="post" asp-page-handler="Create" data-locker-form data-redirect="true">
+<label for="case-title">Case name</label><input id="case-title" name="Title" required maxlength="160" placeholder="A short name for this investigation" />
+<label for="case-summary">Investigation question or summary</label><textarea id="case-summary" name="Summary" rows="3" maxlength="8000"></textarea>
+<p class="locker-muted">New cases are private. You can share a case with all investigators in this deployment from its settings.</p>
+<button class="primary-button" type="submit">Create case</button><p data-form-status role="status"></p></form></details>
+<section class="locker-cases" aria-label="Available cases">
+@if (Model.Cases.Count == 0) { <div class="empty-state"><h2>Your first case starts here</h2><p>Create a case, then use Save to case in an event inspector or Graph evidence view.</p></div> }
+@foreach (var item in Model.Cases)
+{
+<article class="panel locker-case-row"><div><h2><a asp-page="Case" asp-route-id="@item.Id">@item.Title</a></h2><p>@item.OwnerName <span class="locker-badge">@(item.Shared ? "Shared with investigators" : "Private")</span> <span class="locker-badge">@(item.Closed ? "Closed" : "Open")</span></p></div><div><strong>@item.EvidenceCount records</strong><p>Updated <time class="locker-time" datetime="@item.UpdatedAt.ToString("O")">@item.UpdatedAt.ToString("u")</time></p></div></article>
+}
+</section>
+}
+@section Scripts { <script src="~/js/evidence-locker.js" asp-append-version="true" defer></script> }

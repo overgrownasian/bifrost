@@ -68,8 +68,6 @@ public sealed class IpInfoService(IHttpClientFactory clients, IOptions<IpInfoOpt
         if (policy.Error is not null && details.Values.Any(info => info.Status == "unavailable"))
             notices.Add("IPinfo lookups were skipped because the internal network list could not be loaded. Review and save the list on Connections.");
         var fetched = new Dictionary<string, IpInformation>(StringComparer.Ordinal);
-        if (pending.Count > MaxLookups)
-            notices.Add($"IPinfo enrichment is limited to {MaxLookups} uncached public IPs per investigation. The most frequent addresses are looked up first.");
         if (requested.Length > 0)
         {
             string? failure = null;

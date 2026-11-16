@@ -2,29 +2,31 @@
     "use strict";
     const records = event => event.sourceRecords || [event];
     const sourceLabel = event => [...new Set(records(event).map(record => record.source === "microsoft_graph" ? "Microsoft Graph" : "Adlumin"))].join(" + ");
+    const recordLabel = record => record.source === "microsoft_graph" ? "Microsoft Graph / Entra sign-in" :
+        "Adlumin / " + (record.signInId ? "Entra sign-in / " : record.signInAuditId ? "Entra sign-in audit / " : "") + record.source.replaceAll("_", " ");
     const unique = values => [...new Map(values.map(value => [value.toLowerCase(), value])).values()];
     function merge(events) {
         const groups = new Map();
-        for (const event of events) {
-            // Only a provider-issued sign-in ID plus the same account establishes identity.
-            const id = event.signInId;
+        for (const event of new Map(events.flatMap(records).map(event => [event.id, event])).values()) {
+            // Exact native attempt IDs and accounts only; session/correlation IDs and timing cannot join attempts.
+            const id = event.signInId || event.signInAuditId;
             const normalizedId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || "") ? id.toLowerCase() : id;
-            const key = id && event.account ? JSON.stringify([normalizedId, event.account.toLowerCase()]) : "record:" + event.id;
+            const key = id && event.account?.trim() ? JSON.stringify([normalizedId, event.account.trim().toLowerCase()]) : "record:" + event.id;
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(event);
         }
         const merged = [];
         for (const group of groups.values()) {
-            const graph = group.find(event => event.source === "microsoft_graph");
-            if (!graph || !group.some(event => event.source !== "microsoft_graph")) { merged.push(...group); continue; }
+            if (group.length === 1) { merged.push(group[0]); continue; }
+            const primary = group.find(event => event.source === "microsoft_graph") || group.find(event => event.signInId) || group[0];
             const severityOrder = ["unknown", "informational", "low", "medium", "high", "critical"];
             const severity = group.reduce((value, event) => severityOrder.indexOf(event.severity) > severityOrder.indexOf(value) ? event.severity : value, "unknown");
             const isDetection = group.some(event => event.isDetection);
-            merged.push({ ...graph, severity, isDetection, kindLabel: isDetection ? "Detection" : graph.kindLabel,
+            merged.push({ ...primary, severity, isDetection, kindLabel: isDetection ? "Detection" : primary.kindLabel,
                 outsideSourceIps: unique(group.flatMap(event => event.outsideSourceIps || [])),
                 outsideAuthenticationIps: unique(group.flatMap(event => event.outsideAuthenticationIps || [])),
                 ips: unique(group.flatMap(event => event.ips)), devices: unique(group.flatMap(event => event.devices)),
-                sourceRecords: [graph, ...group.filter(event => event !== graph)] });
+                sourceRecords: [primary, ...group.filter(event => event !== primary)] });
         }
         return merged.sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
     }
@@ -47,6 +49,10 @@
             (address.matchedRange ? " (within " + address.matchedRange + ")" :
             address.isPublic === false ? " (private or special-use address; outside origin not inferred)" : " (outside expected networks)")).join("; ");
     }
+    function entityValues(event, type) {
+        if (type === "users") return typeof event.account === "string" && event.account.trim() && event.accountLabel !== "Reporting service" ? [event.account.trim()] : [];
+        return ["devices", "ips"].includes(type) && Array.isArray(event[type]) ? event[type] : [];
+    }
     function timelineEvents(events, state, start, end) {
         return events.filter(event => {
             const bucket = event.timestamp ? Math.min(11, Math.max(0, Math.floor((Date.parse(event.timestamp) - start) / ((end - start) / 12)))) : -1;
@@ -55,7 +61,7 @@
                 (state.kind !== "snapshots" || event.isSnapshot) && matchesSource(event, state.source) &&
                 (!state.outsideNetworks || event.outsideSourceIps?.length > 0) &&
                 (!state.behaviorIds || state.behaviorIds.has(event.id)) &&
-                (!state.entity || event[state.entity.type].some(value => value.toLowerCase() === state.entity.value.toLowerCase())) &&
+                (!state.entity || entityValues(event, state.entity.type).some(value => value.toLowerCase() === state.entity.value.toLowerCase())) &&
                 (state.bucket === null || !event.isSnapshot && bucket === state.bucket);
         });
     }
@@ -65,5 +71,18 @@
         const page = Math.min(pages - 1, Math.max(0, state.page));
         return { events: matching.slice(page * 100, (page + 1) * 100), total: matching.length, page, pages };
     }
-    window.BifrostSignIns = { merge, refresh, matchesSource, sourceLabel, networkDescription, timelineEvents, timelinePage };
+    function connectedEntities(events, outsideNetworks, includeUsers = false) {
+        const scope = outsideNetworks ? events.filter(event => event.outsideSourceIps?.length > 0) : events;
+        return Object.fromEntries((includeUsers ? ["users", "devices", "ips"] : ["devices", "ips"]).map(type => {
+            const counts = new Map();
+            for (const event of scope) {
+                const values = outsideNetworks && type === "ips" ? event.outsideSourceIps : entityValues(event, type);
+                for (const [key, value] of new Map(values.map(value => [value.toLowerCase(), value]))) {
+                    counts.set(key, { value, count: (counts.get(key)?.count ?? 0) + 1 });
+                }
+            }
+            return [type, [...counts.values()].sort((a, b) => b.count - a.count)];
+        }));
+    }
+    window.BifrostSignIns = { merge, refresh, matchesSource, sourceLabel, recordLabel, networkDescription, timelineEvents, timelinePage, connectedEntities, entityValues };
 })();

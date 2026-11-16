@@ -29,6 +29,10 @@ if (builder.Environment.IsDevelopment())
 var access = AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
 var storage = ServerStorage.FromConfiguration(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton(services => new EvidenceLocker(Path.Combine(
+    builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,
+    "evidence-locker"), services.GetRequiredService<TimeProvider>()));
 if (builder.Environment.IsProduction())
 {
     var protection = builder.Services.AddDataProtection().SetApplicationName("Bifrost")
@@ -125,6 +129,12 @@ builder.Services.AddHttpClient<AdluminService>(client =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
   .RemoveAllLoggers(); // URLs contain account identifiers and scroll tokens.
 builder.Services.AddScoped<InvestigationService>();
+builder.Services.AddScoped<FileInvestigationService>();
+builder.Services.AddScoped<FileAccessService>();
+builder.Services.AddHttpClient("FileProviders", client => {
+    client.Timeout = TimeSpan.FromSeconds(25);
+    client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<InvestigationCache>();
 builder.Services.AddSingleton(serviceProvider => new AuthenticationNetworks(
@@ -182,6 +192,7 @@ builder.Services.AddHttpClient("GraphSafeLinks", client =>
     client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddScoped<GraphSafeLinksService>();
+builder.Services.AddScoped<GraphEmailSummaryService>();
 
 var app = builder.Build();
 app.UseExceptionHandler("/Error");

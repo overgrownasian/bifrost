@@ -12,14 +12,14 @@ internal static class AdditionalFeedChecks
         var policy = new AuthenticationNetworks(Path.Combine(directory, "networks.json"), []).Current;
         var now = DateTimeOffset.UtcNow;
         using var stub = new Stub();
-        var settings = new IpReputationOptions { Spamhaus = false, BlocklistDe = false };
+        var settings = new IpReputationOptions { Spamhaus = false, BlocklistDe = false, X4BVpn = false, X4BDatacenter = false, TweetFeed = false };
         IpReputationService Service(string folder = "") => new(stub, Options.Create(settings), Path.Combine(directory, folder));
         InvestigationResult Result(string ip) => new("user", now.AddDays(-1), now, false,
             [new("event", now, "Original", "Evidence", "low", "source", false, "user", [ip], [], JsonSerializer.SerializeToElement(new { original = true }))], [], 1);
         var service = Service();
         await service.RefreshAsync(true, default);
-        check(stub.Calls == 2 && service.Feeds.Count == 5 && service.Feeds.Where(f => f.Status != "Disabled").All(f => f.Status == "Current"),
-            "the curated catalog has five sources and both new public feeds download without credentials");
+        check(stub.Calls == 2 && service.Feeds.Count(f => f.Status != "Disabled") == 2 && service.Feeds.Where(f => f.Status != "Disabled").All(f => f.Status == "Current"),
+            "enabled aggregate feeds download without credentials while disabled feeds stay inactive");
         check(service.Feeds.Single(f => f.Id == "ipsum") is { Entries: 1 } && service.Feeds.Single(f => f.Id == "firehol") is { Entries: 2 },
             "IPsum filters below level 3, deduplicates indicators and parses source dates; FireHOL accepts CIDRs and comments");
         check(service.Enrich(Result("8.8.8.8"), policy).IpReputations["8.8.8.8"].Matches.Count == 2 &&

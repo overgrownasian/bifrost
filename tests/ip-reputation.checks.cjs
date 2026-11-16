@@ -48,8 +48,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         const rendered = app.element("div"); app.api.render(rendered, "9.9.9.9", matched);
         assert.equal(rendered.children[0].children[0].children[1].children[0].className, "reputation-check reputation-matched");
     });
-    check("stale, unavailable and failed refreshes cannot produce a clear summary", () => {
-        for (const status of ["Stale", "Unavailable", "Refresh failed"]) {
+    check("unavailable lists and failed refreshes cannot produce a clear summary", () => {
+        for (const status of ["Unavailable", "Refresh failed"]) {
             const partial = { ...clear, reputationFeeds: [{ ...feeds[0], status }, ...feeds.slice(1)] };
             assert.equal(app.api.feedChecks("8.8.8.8", partial)[0].label, status);
             assert.equal(app.api.feedChecks("8.8.8.8", partial)[0].tone, "incomplete");
@@ -57,6 +57,22 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
             const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", partial);
             assert.match(text(rendered.children[0].children[0].children[0]), /Matched 0\/3.*Incomplete/);
         }
+    });
+    check("list age stays in the evidence data without showing warnings or incomplete counts", () => {
+        const retained = { ...clear, reputationFeeds: [{ ...feeds[0], status: "Stale" }, ...feeds.slice(1)],
+            ipReputations: { "8.8.8.8": { ...entry, status: "unknown" } } };
+        assert.equal(app.api.feedChecks("8.8.8.8", retained)[0].label, "Clear");
+        assert.equal(app.api.summary(["8.8.8.8"], retained).label, "Clear");
+        const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", retained);
+        assert.match(text(rendered), /IP Blocklists: Matched 0\/3/);
+        assert.doesNotMatch(text(rendered), /stale|incomplete/i);
+        const summary = app.element("p"); app.api.renderSummary(summary, ["8.8.8.8"], retained);
+        assert.doesNotMatch(summary.title, /stale|current enabled/i);
+        assert.equal(retained.reputationFeeds[0].status, "Stale");
+        assert.equal(retained.ipReputations["8.8.8.8"].status, "unknown");
+        const failed = { ...retained, reputationFeeds: [{ ...retained.reputationFeeds[0], error: "Download failed." }, ...feeds.slice(1)] };
+        assert.equal(app.api.feedChecks("8.8.8.8", failed)[0].label, "Refresh failed");
+        assert.equal(app.api.summary(["8.8.8.8"], failed).label, "Incomplete");
     });
     check("collapsed counts use matching lists rather than indicator count and omit redundant prose", () => {
         const five = { ...matched, reputationFeeds: [...feeds, { name: "IPsum", status: "Current" }, { name: "FireHOL", status: "Current" }] };
@@ -71,9 +87,9 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         app.api.render(privateIp, "10.0.0.1", { ...five, ipReputations: { "10.0.0.1": { status: "not-public", matches: [] } } });
         assert.match(text(privateIp), /IP Blocklists: Not applicable/); assert(!text(privateIp).includes("Matched 0/"));
     });
-    check("retained stale matches remain matched with a visible warning", () => {
+    check("retained matches remain highlighted without an age warning", () => {
         const stale = { ...matched, reputationFeeds: feeds.map(feed => ({ ...feed, status: "Stale" })) };
-        assert.equal(app.api.feedChecks("9.9.9.9", stale)[0].label, "Matched (stale copy)");
+        assert.equal(app.api.feedChecks("9.9.9.9", stale)[0].label, "Matched");
         assert.equal(app.api.feedChecks("9.9.9.9", stale)[0].tone, "matched");
         assert.equal(app.api.summary(["9.9.9.9", "unavailable"], stale).label, "Matched");
         assert.equal(app.api.feedChecks("9.9.9.9", { ...matched, reputationFeeds: feeds.map(feed => ({ ...feed, status: "Refresh failed" })) })[0].label, "Matched (refresh failed)");
@@ -117,8 +133,21 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", five);
         assert.match(text(rendered), /Named network/); assert.match(text(rendered), /Apple iCloud Private Relay/);
         assert.match(text(rendered), /IP Blocklists: Matched 0\/5/); assert.equal(app.api.listed(["8.8.8.8"], five).length, 0);
-        assert.equal(app.api.relayLabel({ privateRelay: { stale: true } }), "Apple iCloud Private Relay (stale feed)");
+        assert.equal(app.api.relayLabel({ privateRelay: { stale: true } }), "Apple iCloud Private Relay");
         assert.equal(app.api.relayLabel({ network: "Apple Inc." }), ""); assert.equal(app.requests(), 0);
+    });
+    check("VPN, datacenter and TweetFeed matches count by list with their classification and unknown publication date", () => {
+        const names = ["IPsum", "FireHOL", "X4B VPN IPv4", "X4B VPN IPv6", "X4B Datacenter IPv4", "X4B Datacenter IPv6", "TweetFeed IPs"];
+        const sources = ["X4B VPN IPv4", "X4B Datacenter IPv4", "TweetFeed IPs"];
+        const ten = { ...clear, reputationFeeds: [...feeds, ...names.map(name => ({ name, status: "Current" }))],
+            ipReputations: { "8.8.8.8": { ...clear.ipReputations["8.8.8.8"], status: "listed", matches: sources.map(source => ({
+                source, sourceUrl: "https://example.com/", indicator: "8.8.8.0/24", publishedAt: null, downloadedAt: "2026-11-13T16:00:00Z",
+                description: "Infrastructure classification, not evidence of malicious activity.", stale: false })) } } };
+        const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", ten);
+        assert.match(text(rendered), /IP Blocklists: Matched 3\/10/);
+        assert.equal(app.api.feedChecks("8.8.8.8", ten).filter(check => check.tone === "matched").length, 3);
+        assert.match(text(rendered), /Infrastructure classification/); assert.match(text(rendered), /Source published Not reported/);
+        assert.equal(app.api.summary(["8.8.8.8"], ten).tone, "matched"); assert.equal(app.requests(), 0);
     });
     check("rendering local reputation never consumes AbuseIPDB quota", () => { assert.equal(app.requests(), 0); assert.match(text(output), /Cached for 12 hours/); assert.equal(buttons(output).length, 1); });
     buttons(output)[0].handlers.click(); app.respond(available); await settle();
@@ -139,11 +168,12 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         app.api.render(internal, "8.8.8.8", { ...investigation, ipReputations: { "8.8.8.8": { ...investigation.ipReputations["8.8.8.8"], canCheckAbuseIpDb: false } } });
         app.api.render(demo, "203.0.113.1", { isDemo: true }); assert.equal(buttons(internal).length, 0); assert.equal(buttons(demo).length, 0);
     });
-    check("matches preserve source and stale labels and distinguish a list match from a verdict", () => {
+    check("matches preserve source and indicator details without age labels", () => {
         const listed = { ...investigation, ipReputations: { "8.8.8.8": { ...investigation.ipReputations["8.8.8.8"], status: "listed", matches: [
             { source: "Example source", sourceUrl: "https://example.com/", indicator: "8.8.8.0/24", description: "Network evidence", stale: true }] } } };
         const rendered = app.element("div"); app.api.render(rendered, "8.8.8.8", listed);
-        assert.match(text(rendered), /Example source/); assert.match(text(rendered), /8\.8\.8\.0\/24 — stale copy/);
+        assert.match(text(rendered), /Example source/); assert.match(text(rendered), /8\.8\.8\.0\/24/);
+        assert.doesNotMatch(text(rendered), /stale/i);
         assert.deepEqual(Array.from(app.api.listed(["8.8.8.8", "1.1.1.1"], listed)), ["8.8.8.8"]);
     });
     console.log(checks + " IP reputation UI checks passed.");

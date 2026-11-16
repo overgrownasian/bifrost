@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bifrost.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class SafeLinksModel(GraphSafeLinksService graph, IpInfoService ipInfo, AccessMode access, AuthenticationNetworks networks, ApplePrivateRelayService privateRelay) : PageModel
+public sealed class SafeLinksModel(GraphSafeLinksService graph, IpInfoService ipInfo, AccessMode access, AuthenticationNetworks networks, ApplePrivateRelayService privateRelay, InvestigationCache cache) : PageModel
 {
     [BindProperty] public GraphSignInQuery Query { get; set; } = new();
     [BindProperty] public string NetworkPolicyVersion { get; set; } = "";
@@ -20,6 +20,8 @@ public sealed class SafeLinksModel(GraphSafeLinksService graph, IpInfoService ip
         var assessed = networks.Assess(await graph.SearchAsync(Query, cancellationToken));
         if (assessed.NetworkPolicyVersion != NetworkPolicyVersion)
             return new JsonResult(new { error = "Network ranges changed. Run the investigation again before loading Safe Links history." }) { StatusCode = 409 };
-        return new JsonResult(privateRelay.Enrich(await ipInfo.EnrichAsync(assessed, cancellationToken)));
+        var enriched = privateRelay.Enrich(await ipInfo.EnrichAsync(assessed, cancellationToken));
+        var saved = cache.Save(User, new InvestigationQuery { Account = Query.Account, Hours = 0, Start = enriched.Start, End = enriched.End }, enriched, "Microsoft Defender Safe Links", false);
+        return new JsonResult(enriched with { EvidenceCaptureId = saved?.Id });
     }
 }

@@ -49,15 +49,15 @@
         if (info?.status === "not-public") return [];
         return (investigation.reputationFeeds || []).map(feed => {
             const matches = (info?.matches || []).filter(match => match.source === feed.name);
+            const status = feed.status === "Stale" && feed.error ? "Refresh failed" : feed.status;
             let label, tone = "incomplete";
             if (matches.length) {
-                label = matches.some(match => match.stale) || feed.status === "Stale" ? "Matched (stale copy)" :
-                    feed.status === "Refresh failed" ? "Matched (refresh failed)" : "Matched";
+                label = status === "Refresh failed" ? "Matched (refresh failed)" : "Matched";
                 tone = "matched";
-            } else if (feed.status === "Disabled" || info?.status === "disabled") { label = "Disabled"; tone = "muted"; }
+            } else if (status === "Disabled" || info?.status === "disabled") { label = "Disabled"; tone = "muted"; }
             else if (!info || investigation.isDemo) { label = "Not checked"; tone = "muted"; }
-            else if (feed.status === "Current") { label = "Clear"; tone = "clear"; }
-            else label = ["Stale", "Unavailable", "Refresh failed"].includes(feed.status) ? feed.status : "Unavailable";
+            else if (["Current", "Stale"].includes(status)) { label = "Clear"; tone = "clear"; }
+            else label = ["Unavailable", "Refresh failed"].includes(status) ? status : "Unavailable";
             return { name: feed.name, label, tone };
         });
     }
@@ -69,14 +69,15 @@
         if (!publicEntries.length) return { label: "Not applicable", tone: "muted" };
         if (publicEntries.every(entry => entry?.status === "disabled")) return { label: "Disabled", tone: "muted" };
         const feeds = investigation.reputationFeeds || [];
-        if (publicEntries.every(entry => entry?.status === "not-listed") && feeds.length && feeds.every(feed => feed.status === "Current"))
+        if (publicEntries.every(entry => ["not-listed", "unknown"].includes(entry?.status)) && feeds.length &&
+            feeds.every(feed => ["Current", "Stale"].includes(feed.status) && !feed.error))
             return { label: "Clear", tone: "clear" };
         return { label: "Incomplete", tone: "incomplete" };
     }
     function renderSummary(container, ips, investigation) {
         const result = summary(ips, investigation);
         container.replaceChildren(element("span", "IP Reputation Lists: "), element("strong", result.label, "reputation-" + result.tone));
-        container.title = "Applies to IPs in this evidence. Clear means no matches in current enabled lists; it is not a safety verdict. Matched can include retained stale copies. Private and special-use IPs are not checked.";
+        container.title = "Applies to IPs in this evidence. Clear means no matches in the downloaded lists; it is not a safety verdict. Private and special-use IPs are not checked.";
     }
     function render(container, ip, investigation) {
         const info = investigation.ipReputations?.[ip];
@@ -93,7 +94,7 @@
         const result = summary([ip], investigation);
         const matched = checks.filter(check => check.tone === "matched").length;
         const counted = checks.length && info && !investigation.isDemo && !["not-public", "disabled"].includes(info.status);
-        const incomplete = counted && (info.status === "unknown" || checks.some(check => check.tone === "incomplete" || /stale|refresh failed/i.test(check.label)));
+        const incomplete = counted && (result.tone === "incomplete" || checks.some(check => check.tone === "incomplete" || /refresh failed/i.test(check.label)));
         const label = "IP Blocklists: " + (counted ? "Matched " + matched + "/" + checks.length : result.label);
         const disclosure = element("details", "", "reputation-disclosure");
         const heading = element("summary", label, "reputation-" + result.tone);
@@ -113,7 +114,7 @@
         for (const match of info?.matches || []) {
             const item = element("div", "", "reputation-match");
             const source = element("a", match.source); source.href = match.sourceUrl; source.target = "_blank"; source.rel = "noopener noreferrer";
-            item.append(source, element("p", match.indicator + (match.stale ? " — stale copy" : "") + ". " + match.description),
+            item.append(source, element("p", match.indicator + ". " + match.description),
                 element("p", "Source published " + date(match.publishedAt) + "; downloaded " + date(match.downloadedAt) + ".", "muted"));
             disclosure.append(item);
         }
@@ -131,6 +132,6 @@
         container.append(block);
     }
     function listed(ips, investigation) { return ips.filter(ip => investigation.ipReputations?.[ip]?.matches?.length > 0); }
-    function relayLabel(info) { return info?.privateRelay ? "Apple iCloud Private Relay" + (info.privateRelay.stale ? " (stale feed)" : "") : ""; }
+    function relayLabel(info) { return info?.privateRelay ? "Apple iCloud Private Relay" : ""; }
     window.BifrostReputation = { render, listed, feedChecks, summary, renderSummary, relayLabel };
 })();

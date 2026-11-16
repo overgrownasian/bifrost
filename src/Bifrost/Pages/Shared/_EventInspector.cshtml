@@ -3,8 +3,14 @@
 <div id="inspector-empty" class="empty-state"><span class="inspect-glyph" aria-hidden="true">⌕</span><h3>Look closer</h3><p>Select an event to inspect the evidence and its original record.</p></div>
 <div id="inspector-content" hidden>
 <p id="detail-network-alert" class="network-alert" hidden></p>
-<div id="record-sources" class="record-sources" hidden><label for="evidence-source">Evidence source</label><select id="evidence-source"></select><p>Matched by Microsoft sign-in ID and account. Select a source to inspect its details and original JSON.</p></div>
+<div id="record-sources" class="record-sources" hidden><label for="evidence-source">Original log</label><select id="evidence-source"></select><p>Matched by exact native attempt ID and account. Select a log to inspect its details and original JSON.</p></div>
 <div class="inspector-head"><span id="detail-severity" class="severity"></span><span id="detail-source"></span><h3 id="detail-title" tabindex="-1"></h3><p id="detail-reputation-summary" class="reputation-summary"></p><p id="detail-summary"></p></div>
+<div class="inspector-actions">
+<button type="button" class="secondary-button locker-save-action" id="save-selected-evidence" disabled>Save to case</button>
+@if (Equals(ViewData["InvestigationKind"], Bifrost.Models.InvestigationKind.User))
+{ <button type="button" class="secondary-button" id="investigate-selected-email" aria-haspopup="dialog" aria-controls="email-investigation-dialog" hidden>Investigate email</button>
+<button type="button" class="secondary-button" id="investigate-selected-file" hidden>Investigate file</button> }
+</div>
 <div class="segmented detail-tabs" aria-label="Detail view"><button type="button" class="active" data-detail-tab="evidence" aria-pressed="true">Evidence</button><button type="button" data-detail-tab="raw" aria-pressed="false">Raw record</button></div>
 <div id="detail-evidence">
 <section id="ip-context" hidden aria-labelledby="ip-context-title"><h4 id="ip-context-title">IP network context</h4><div id="detail-ip-context"></div><p class="ip-context-note">IP data by <a href="https://ipinfo.io" target="_blank" rel="noopener noreferrer">IPinfo Lite</a>.</p></section>

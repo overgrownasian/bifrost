@@ -1,0 +1,26 @@
+@model Bifrost.Pages.IndexModel
+@{ var email = Model.SelectedMessage!; }
+<section class="panel email-selected" aria-labelledby="selected-email-title">
+@if (Model.Saved is { } saved)
+{ <a class="text-button" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@saved.Id" asp-route-emailPage="@Model.EmailPage">Back to emails</a> }
+else
+{ <button type="submit" form="investigation-search" class="text-button">Back to emails</button> }
+<h2 id="selected-email-title">@email.Subject</h2>
+<div id="email-summary-content"><partial name="_EmailSummary" model="Model.MessageSummary!" /></div>
+@if (Model.CanLoadEmailSummary)
+{
+<form method="post" asp-page="/EmailSummary" id="email-summary-form" data-autoload="@(Model.MessageSummary?.LoadedAt is null ? "true" : "false")">
+<input type="hidden" name="Investigation" value="@Model.Saved!.Id" /><input type="hidden" name="Message" value="@email.Key" />
+<button type="submit" class="secondary-button">Refresh summary</button><span id="email-summary-status" role="status"></span>
+</form>
+}
+else
+{ <p class="email-scope">Showing loaded evidence only. @(!email.HasMessageId ? "No message ID is available for a related-message lookup." : Model.Result!.IsDemo ? "Sample summary; no live lookup." : "Microsoft Defender lookup is not available for this investigation.")</p> }
+<p class="email-scope">People and authentication cover this message within the investigation's time window. Timeline filters below do not change this summary.</p>
+<details class="email-identifiers"><summary>Message identifiers and search evidence (@email.EventIds.Length @(email.EventIds.Length == 1 ? "record" : "records"))</summary><dl class="email-message-facts">
+@if (email.Subjects.Length > 1) { <dt>Reported subjects</dt><dd>@string.Join("; ", email.Subjects)</dd> }
+@if (email.NetworkIds.Length > 0) { <dt>Network message ID</dt><dd>@string.Join("; ", email.NetworkIds)</dd> }
+@if (email.InternetIds.Length > 0) { <dt>Internet message ID</dt><dd>@string.Join("; ", email.InternetIds)</dd> }
+</dl></details>
+@if (!email.HasMessageId) { <p class="warning-text">No message ID was reported. This record is shown separately; matching subjects do not establish the same message.</p> }
+</section>
