@@ -16,17 +16,19 @@ public static class InvestigationSearch
     {
         if (!Enum.IsDefined(kind)) return "Choose a supported investigation type.";
         var messageId = kind == InvestigationKind.Email && emailField is EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId;
-        var limit = messageId || kind == InvestigationKind.File ? 1024 : 254;
+        var limit = messageId || kind is InvestigationKind.File or InvestigationKind.URL ? 1024 : 254;
         if (string.IsNullOrWhiteSpace(term) || term.Length > limit || term.Any(char.IsControl)) return $"Enter a search value of 1 to {limit} characters.";
         if (kind == InvestigationKind.Email)
         {
-            if (!Enum.IsDefined(emailField)) return "Choose sender, recipient or subject.";
+            if (!Enum.IsDefined(emailField)) return "Choose a supported email search field.";
             if (emailField == EmailSearchField.NetworkMessageId)
                 return Guid.TryParse(term, out var networkId) && networkId != Guid.Empty ? null : "Enter a valid network message ID.";
             if (emailField == EmailSearchField.InternetMessageId)
                 return Regex.IsMatch(term, @"^<[^<>\s@]+@[^<>\s@]+>$") ? null : "Enter the complete internet message ID, including angle brackets.";
             if (emailField == EmailSearchField.Subject)
                 return Regex.IsMatch(term, @"[\p{L}\p{N}]") ? null : "Enter a subject containing a word or number.";
+            if (emailField == EmailSearchField.SenderDisplayName)
+                return Regex.IsMatch(term, @"[\p{L}\p{N}]") ? null : "Enter a sender display name containing a letter or number.";
         }
         return kind switch {
             InvestigationKind.User when !Regex.IsMatch(term, @"^[\p{L}\p{N}_.@+\\\-]+$") => "Enter a username or email address, without spaces or query operators.",
@@ -41,8 +43,11 @@ public static class InvestigationSearch
     // The API gets a plain token; the full typed value is checked locally against returned evidence.
     public static string? ProviderQuery(string term, InvestigationKind kind, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
+        // Adlumin's token search (including *wrapped* tokens) misses mid-word URL substrings.
+        // Scan the bounded window and match literal URL text locally, as for equivalent IPv6 forms.
+        if (kind is InvestigationKind.URL or InvestigationKind.Phishing) return null;
         if (kind == InvestigationKind.User) return term.Split('@')[0].Split('\\')[^1];
-        if (kind == InvestigationKind.Email) return (emailField is EmailSearchField.Subject or EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId
+        if (kind == InvestigationKind.Email) return (emailField is EmailSearchField.Subject or EmailSearchField.SenderDisplayName or EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId
             ? PlainToken(term) : PlainToken(term.Split('@')[0])) is { Length: > 0 } token ? token : null;
         if (kind == InvestigationKind.IP)
         {
@@ -58,11 +63,17 @@ public static class InvestigationSearch
         .Select(match => match.Value).Where(value => value is not ("AND" or "OR" or "NOT"))
         .OrderByDescending(value => value.Length).FirstOrDefault() ?? "";
 
+    // An optional first pass finds common site/path tokens quickly. It never replaces
+    // the unfiltered URL scan, because a token search cannot establish contains coverage.
+    public static string? UrlCandidateQuery(string value) => PlainToken(value) is { Length: > 0 } token ? token : null;
+
     public static bool Matches(SecurityEvent item, string term, InvestigationKind kind, EmailSearchField emailField = EmailSearchField.SenderOrRecipient)
     {
+        if (kind == InvestigationKind.Phishing) return PhishingEvidence.Read(item) is not null;
         if (kind == InvestigationKind.User) return UserEvidence.Matches(item, term.Trim());
         if (kind == InvestigationKind.Email) return EmailMessages.Matches(EmailMessages.Read(item), term.Trim(), emailField);
         if (kind == InvestigationKind.File) return FileEvidence.Matches(item, term);
+        if (kind == InvestigationKind.URL) return UrlEvidence.Matches(item, term);
         var record = item.Raw.TryGetProperty("_source", out var inner) ? inner : item.Raw;
         using var embedded = EventNormalizer.ReadEmbedded(record);
         IEnumerable<string> Fields(HashSet<string>? keys) => ReadValues(record, keys)

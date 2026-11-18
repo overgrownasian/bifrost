@@ -1,0 +1,68 @@
+@page "/investigate/shared-document-phishing"
+@model SharedDocumentPhishingModel
+@{ ViewData["Title"] = "Shared-document phishing"; ViewData["MainClass"] = "phishing-page"; }
+<link rel="stylesheet" href="~/css/shared-document-phishing.css" asp-append-version="true" />
+<header class="phishing-heading">
+<h1>Shared-document phishing</h1>
+<p>Follow a sharing notification through the document, its destination and the account activity that follows.</p>
+</header>
+<form method="post" asp-page="/Index" asp-route-kind="user" id="phishing-workflow" target="_blank" rel="noopener" novalidate>
+<input type="hidden" name="Query.Account" id="phishing-search-value" />
+<input type="hidden" name="Query.Kind" id="phishing-search-kind" />
+<input type="hidden" name="Query.EmailField" id="phishing-email-field" value="Recipient" />
+<section class="phishing-scope" aria-labelledby="phishing-scope-title">
+<h2 id="phishing-scope-title">Start with what you know</h2>
+<div class="phishing-account"><label for="phishing-account">Reported account (optional)</label><input id="phishing-account" type="text" maxlength="254" autocomplete="off" spellcheck="false" placeholder="name@example.org" /><p>Use the full account address. Replace it as you discover other affected users.</p></div>
+<label class="sr-only" for="phishing-hours">Investigation time range</label><select id="phishing-hours" name="Query.Hours" hidden><option value="0" selected>Fixed time range</option></select>
+<partial name="_CustomTimeRange" model="@(new TimeRangeFields("phishing", Model.Start, Model.End))" />
+<p>Every search uses these same dates and opens in a new tab. Keep this workflow open and return with what you find. Save evidence to a case before closing your searches.</p>
+</section>
+<noscript><p class="notice warning">Enable JavaScript to use the guided searches, or open Email, File, URL and User Investigation from the sidebar.</p></noscript>
+<p id="phishing-error" class="notice warning" role="alert" hidden></p>
+<ol class="phishing-steps">
+<li>
+<h2>Who received the sharing notification?</h2>
+<p>Find the original message. Inspect its recipients, delivery outcome and message ID; record the document link and the person named as sharing it.</p>
+<div class="phishing-mail-fields">
+<div><label for="phishing-mail-field">Search by</label><select id="phishing-mail-field"><option value="Recipient">Recipient</option><option value="Sender">Sender email address</option><option value="SenderDisplayName">Sender display name contains</option><option value="Subject">Subject contains</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
+<div><label for="phishing-mail-value">Message search value</label><input id="phishing-mail-value" maxlength="1024" autocomplete="off" spellcheck="false" aria-describedby="phishing-mail-help" /><p id="phishing-mail-help">For Recipient, leave this blank to use the reported account above.</p></div>
+</div>
+<button type="submit" class="secondary-button" data-step="email" data-action="@Url.Page("/Index", new { kind = "email" })" disabled>Find notification emails</button>
+<p class="phishing-boundary">Search the sender display name when you only know the name shown on the notification. Names can be impersonated, and a Google notification sender can differ from the person sharing the document. Delivery does not prove the recipient opened it. If no email evidence is available, continue with the document.</p>
+</li>
+<li>
+<h2>Who accessed the Google document?</h2>
+<label for="phishing-document">Google document URL or ID</label><input id="phishing-document" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="https://docs.google.com/document/d/…/edit" />
+<p>Search file history for sharing and access events. Search web activity for requests containing the document ID. Both searches look across users.</p>
+<div class="phishing-actions">
+<button type="submit" class="secondary-button" data-step="file" data-action="@Url.Page("/Index", new { kind = "file" })" disabled>Search document history</button>
+<button type="submit" class="secondary-button" data-step="document-web" data-action="@Url.Page("/Index", new { kind = "url" })" disabled>Search document web activity</button>
+</div>
+<p class="phishing-boundary">Externally owned documents may have incomplete Drive audit coverage. Check the exact document ID in each web result; a request is not proof that the content loaded. Current permissions are not historical recipients.</p>
+</li>
+<li>
+<h2>Who requested the suspected phishing destination?</h2>
+<label for="phishing-destination">Destination URL or domain</label><input id="phishing-destination" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="sign-in.example.net" />
+<p>If the link is unknown, review the reported account's Web browsing around the document access time. Inspect the original request, referrer and any recorded redirect chain, then enter the destination here.</p>
+<div class="phishing-actions">
+<button type="submit" class="secondary-button" data-step="destination" data-action="@Url.Page("/Index", new { kind = "url" })" disabled>Find destination activity across users</button>
+<button type="submit" class="quiet-button" data-step="discover" data-action="@Url.Page("/Index", new { kind = "user" })" disabled>Review account to find the link</button>
+</div>
+<p class="phishing-boundary">Separate blocked attempts, allowed requests and overrides. Drive's “URL Accessed” event does not record a user's click inside a document. Safe Links may cover the email link without covering this second hop. Nearby timestamps alone do not prove the connection.</p>
+</li>
+<li>
+<h2>What happened to each exposed account?</h2>
+<p>Use the reported account above to review sign-ins, Google OAuth grants and subsequent mail or file activity. Repeat for the accounts found in destination results. Check the actor on each record and compare activity before and after the suspected visit.</p>
+<button type="submit" class="secondary-button" data-step="account" data-action="@Url.Page("/Index", new { kind = "user" })" disabled>Review account activity</button>
+<p class="phishing-boundary">Visiting a destination does not establish password entry or compromise. Missing sign-in or OAuth records remain a coverage gap; a successful sign-in is not automatically malicious.</p>
+</li>
+<li>
+<h2>What does the evidence establish?</h2>
+<p>Use <strong>Save to case</strong> on relevant events and keep them in one Evidence locker case. Add story sections for the notification, document access, destination activity and account activity. Link each conclusion to its original records.</p>
+<p>For each person, distinguish a received share, observed document access, a destination request and evidence of compromise. Record unknowns, unavailable sources and incomplete searches. Export the case when the findings are ready.</p>
+<a class="secondary-button" asp-page="/EvidenceLocker/Index" target="_blank" rel="noopener">Open Evidence locker</a>
+</li>
+</ol>
+</form>
+<p class="phishing-coverage">This guide uses Bifrost's connected evidence. It does not open submitted links or read document contents. Indicators stay in this open form; use the Evidence locker for a lasting record. <a asp-page="/Connections">Review source connections</a>.</p>
+@section Scripts { <script src="~/js/shared-document-phishing.js" asp-append-version="true" defer></script> }

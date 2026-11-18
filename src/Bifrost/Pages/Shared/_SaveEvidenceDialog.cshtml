@@ -1,9 +1,9 @@
-<dialog id="save-evidence-dialog" class="locker-dialog" aria-labelledby="save-evidence-title">
+<dialog id="save-evidence-dialog" class="locker-dialog" aria-labelledby="save-evidence-title" data-max-records="@Bifrost.Services.EvidenceLocker.MaxCaptureRecords">
 <header class="locker-heading"><h2 id="save-evidence-title">Save evidence to a case</h2><button type="button" class="quiet-button" id="close-save-evidence">Close</button></header>
 <p id="save-evidence-description"></p>
 <form method="post" asp-page="/EvidenceLocker/Index" asp-page-handler="Save" id="save-evidence-form">
 <input type="hidden" name="Records" /><label for="save-case-choice">Case</label><select name="CaseId" id="save-case-choice" required></select>
-<label for="save-evidence-note">Why this record matters (optional)</label><textarea name="Note" id="save-evidence-note" rows="3" maxlength="8000"></textarea>
+<label for="save-evidence-note">Evidence note (optional; applies to each selected record)</label><textarea name="Note" id="save-evidence-note" rows="3" maxlength="8000"></textarea>
 <button type="submit" class="primary-button" id="save-evidence-submit">Save to case</button><p id="save-evidence-status" role="status" aria-live="polite"></p><a id="saved-case-link" hidden>Open case</a></form>
 <details><summary>Create a new case</summary><form method="post" asp-page="/EvidenceLocker/Index" asp-page-handler="Create" id="quick-case-form"><label for="quick-case-title">Case name</label><input id="quick-case-title" name="Title" maxlength="160" required /><button type="submit" class="secondary-button">Create case</button><p data-form-status role="status"></p></form></details>
 <p class="locker-muted">Saves the server's original record and capture context. Duplicate originals in the same case are kept once.</p>

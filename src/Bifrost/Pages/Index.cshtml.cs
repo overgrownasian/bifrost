@@ -34,14 +34,15 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
     public int FilePages => Math.Max(1, (Files.Count + 49) / 50);
     public string FileTargetsJson => JsonSerializer.Serialize(FileEvidence.Group(Result!.Events)
         .Where(file => InvestigationSearch.ValidationError(file.Identity.SearchValue, InvestigationKind.File) is null)
-        .SelectMany(file => file.EventIds.Select(id => new { Id = id, file.Key, file.Identity.Name, file.Identity.Provider, file.Identity.Location }))
+        .SelectMany(file => file.EventIds.Select(id => new { Id = id, file.Key, file.Identity.Name, file.Identity.Provider, file.Identity.Location,
+            DocumentUrl = FileEvidence.DocumentUrl(file.Identity) }))
         .GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.ToArray()), new JsonSerializerOptions(JsonSerializerDefaults.Web));
     public string FileCategoriesJson => JsonSerializer.Serialize(SelectedFile!.Observations.GroupBy(item => item.EventId)
         .ToDictionary(group => group.Key, group => group.Select(item => item.Category).Distinct().ToArray()));
     public IReadOnlyList<EmailMessage> Messages { get; private set; } = [];
     public EmailMessage? SelectedMessage { get; private set; }
     public EmailSummary? MessageSummary { get; private set; }
-    public bool CanLoadEmailSummary => GraphConfigured && Saved is not null && Result?.IsDemo == false && SelectedMessage?.HasMessageId == true;
+    public bool CanLoadEmailSummary => !access.LocalDemo && Saved is not null && Result?.IsDemo == false && SelectedMessage?.HasMessageId == true;
     public int EmailPages => Math.Max(1, (Messages.Count + 49) / 50);
     public SavedInvestigation? Saved { get; private set; }
     public string? CacheNotice { get; private set; }
@@ -58,8 +59,12 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
         }
     }
     public string ResultJson => JsonSerializer.Serialize(Result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    public string UrlTargetsJson => JsonSerializer.Serialize(Result!.Events.Where(item => item.Provider == "iboss")
+        .Select(item => new { item.Id, Url = UrlEvidence.Read(item)?.Urls.FirstOrDefault() })
+        .Where(item => item.Url is not null && InvestigationSearch.ValidationError(item.Url, InvestigationKind.URL) is null)
+        .ToDictionary(item => item.Id, item => item.Url));
     public string EmailTargetsJson => JsonSerializer.Serialize(Result!.Events.Select(item => new { item.Id, Targets = EmailMessages.SearchTargets(item),
-        Direct = Saved is not null && EmailMessages.DirectTarget(item) is not null })
+        Direct = Saved is not null && EmailMessages.AdluminIntegration(item) is not null && EmailMessages.DirectTarget(item) is not null })
         .Where(item => item.Targets.Count > 0 || item.Direct).ToDictionary(item => item.Id, item => new { item.Targets, item.Direct }), new JsonSerializerOptions(JsonSerializerDefaults.Web));
     private bool PrepareEmailView()
     {
@@ -163,16 +168,17 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
         if (source is null || source.Result.NetworkPolicyVersion != networks.Current.Version)
             return RedirectToPage("/Index", new { kind = "user", investigation = sourceInvestigation });
         var item = source.Result.Events.FirstOrDefault(item => item.Id == eventId);
-        if (item is null || EmailMessages.DirectTarget(item) is not { } target) return NotFound();
+        if (item is null || EmailMessages.AdluminIntegration(item) is null || EmailMessages.DirectTarget(item) is not { } target) return NotFound();
         var field = Enum.Parse<EmailSearchField>(target.Field);
-        var messages = EmailMessages.Group(source.Result.Events).Where(message => field == EmailSearchField.NetworkMessageId
+        var messages = EmailMessages.Group(source.Result.Events.Where(item => EmailMessages.AdluminIntegration(item) is not null)).Where(message => field == EmailSearchField.NetworkMessageId
             ? message.NetworkIds.Contains(target.Value, StringComparer.OrdinalIgnoreCase)
             : message.InternetIds.Contains(target.Value, StringComparer.Ordinal)).ToArray();
         if (messages.Length == 0) return NotFound();
         var ids = messages.SelectMany(message => message.EventIds).ToHashSet(StringComparer.Ordinal);
         Query = new() { Kind = InvestigationKind.Email, Account = target.Value, EmailField = field, Hours = 0, Start = source.Result.Start, End = source.Result.End };
         Kind = "email"; SelectType();
-        Result = source.Result with { Account = target.Value, Events = source.Result.Events.Where(item => ids.Contains(item.Id)).ToArray(), EvidenceCaptureId = null };
+        Result = source.Result with { Account = target.Value, Events = source.Result.Events.Where(item => ids.Contains(item.Id)).ToArray(), EvidenceCaptureId = null,
+            SearchSources = ["Adlumin: Microsoft 365 / Google Workspace"] };
         if (messages.Length > 1)
             Result = Result with { Warnings = Result.Warnings.Append("This internet message ID appears in multiple message groups. Select the intended email; they have not been combined.").ToArray() };
         Message = messages.Length == 1 ? messages[0].Key : null;

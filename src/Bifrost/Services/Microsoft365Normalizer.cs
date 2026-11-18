@@ -114,13 +114,6 @@ public static class Microsoft365Normalizer
             Fact("Reported location", location);
             Fact("Authentication requirement", Text("authenticationRequirement"));
             Fact("Authentication details", Text("status.additionalDetails"));
-            var methods = Value("authenticationMethodsUsed");
-            if (methods.ValueKind == JsonValueKind.Array)
-                Fact("Authentication methods listed", Join(methods.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)) ?? "Not listed in this record");
-            var steps = Value("authenticationDetails");
-            if (steps.ValueKind == JsonValueKind.Array)
-                Fact("Authentication steps", Join(steps.EnumerateArray().Select(step =>
-                    string.Join(": ", new[] { EventNormalizer.First(step, ["authenticationMethod"]), EventNormalizer.First(step, ["authenticationStepResultDetail"]) }.Where(v => v is not null)))));
             Fact("Conditional Access", Text("conditionalAccessStatus"));
             var policies = Value("appliedConditionalAccessPolicies");
             if (policies.ValueKind == JsonValueKind.Array)
@@ -202,6 +195,7 @@ public static class Microsoft365Normalizer
                 account is null ? null : account + (Text("ClientIP", "ActorIpAddress", "source_ip_address") is { } ip ? " from " + ip : ""),
                 string.Join(" / ", new[] { os, browser }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } client ? client : null,
                 rawCode is null ? reason : "Error " + rawCode + (reason is null ? "" : ": " + reason.TrimEnd('.')),
+                hasError && (blocked || expired || pending) ? "Logon error: " + logonError : null,
                 compliant is null ? null : "Device compliant (reported): " + compliant
             }.Where(value => value is not null));
             if (summary.Length == 0) summary = "Microsoft Entra sign-in audit. Outcome: " + outcome + ".";
@@ -225,7 +219,7 @@ public static class Microsoft365Normalizer
             Fact("Audit operation result (not sign-in outcome)", Text("ResultStatus"));
             Fact("Audit result detail (reported)", Property("ExtendedProperties", "ResultStatusDetail"));
             interpretation = "Microsoft Entra STS sign-in audit. ResultStatus describes the audit/HTTP operation and does not by itself establish a successful authentication. The sign-in outcome uses the operation, error code and LogonError. Device flags are reported state; they do not identify which policy caused a block or prove that MFA occurred.";
-            if (blocked) interpretation += " Error 53003 / BlockedByConditionalAccess means token issuance was blocked. Use Recent sign-ins to inspect policy details if available.";
+            if (blocked) interpretation += " Error 53003 / BlockedByConditionalAccess means token issuance was blocked.";
             if (pending) interpretation += " Code 70016 is an intermediate authorization state, not a final rejection.";
             if (expired) interpretation += " The session expired or became invalid under sign-in frequency checks; this does not by itself indicate an incorrect password.";
         }
@@ -321,6 +315,11 @@ public static class Microsoft365Normalizer
                 Fact("File size (bytes)", NonnegativeInteger(Value("FileSizeBytes"))?.ToString("N0", CultureInfo.InvariantCulture));
                 Fact("Site ID", Text("Site")); Fact("Web ID", Text("WebId")); Fact("List ID", Text("ListId")); Fact("List item ID", Text("ListItemUniqueId"));
                 Fact("Request method", Text("AppAccessContext.RequestMethod")); Fact("Client correlation ID", Text("AppAccessContext.CorrelationId"));
+                if (operation is "FileAccessed" or "FileAccessedExtended" or "FilePreviewed")
+                {
+                    if (file is null && (resource ?? Text("ListItemUniqueId")) is { } document) title += ": " + document;
+                    interpretation = "Microsoft reports file access, continued access or a preview. These records can include application activity or browser prefetch; they do not prove the person read the document. Repeated access may be grouped or suppressed by Microsoft. Inspect the operation, actor and application for context.";
+                }
                 summary = string.Join(". ", new[] { account is null ? null : "Actor: " + account, app, Text("Platform"),
                     Flag("IsManagedDevice") is { } managed ? "Managed device: " + managed : null,
                     Text("SourceRelativeUrl") is { } folder ? "Folder: " + Preview(folder, 100) : null,
@@ -541,12 +540,39 @@ public static class Microsoft365Normalizer
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var collected))
             DateFact("Processed by Adlumin", collected.ToString("O", CultureInfo.InvariantCulture));
         var isAuthentication = !isSafeLinksClick && (isSignIn || isAuditSignIn);
+        if (isAuthentication)
+        {
+            var methods = Value("authenticationMethodsUsed");
+            var listedMethods = methods.ValueKind == JsonValueKind.Array ? Join(methods.EnumerateArray()
+                .Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)) : null;
+            if (methods.ValueKind == JsonValueKind.Array) Fact("Authentication methods listed", listedMethods ?? "Not listed in this record");
+            var details = Value("authenticationDetails");
+            var steps = details.ValueKind == JsonValueKind.Array ? details.EnumerateArray()
+                .Where(step => step.ValueKind == JsonValueKind.Object &&
+                    (EventNormalizer.First(step, ["authenticationMethod", "authenticationStepResultDetail", "authenticationStepRequirement"]) is not null ||
+                     EventNormalizer.Field(step, "succeeded").ValueKind is JsonValueKind.True or JsonValueKind.False)).ToArray() : [];
+            for (var i = 0; i < Math.Min(steps.Length, 12); i++)
+            {
+                Fact("Authentication step " + (i + 1), AuthenticationStep(steps[i], true));
+                DateFact("Step " + (i + 1) + " time", EventNormalizer.First(steps[i], ["authenticationStepDateTime"]));
+            }
+            if (steps.Length > 12) Fact("Additional authentication steps", (steps.Length - 12) + " in the raw record");
+            // Keep failed steps visible even when the overall error describes a policy block.
+            var authentication = steps.Length > 0 ? string.Join("; ", steps
+                .OrderBy(step => EventNormalizer.Field(step, "succeeded").ValueKind == JsonValueKind.False ? 0 : 1)
+                .Take(3).Select(step => AuthenticationStep(step))) + (steps.Length > 3 ? $"; {steps.Length - 3} more authentication steps" : "") :
+                listedMethods ?? "Method not reported";
+            if (steps.Length == 0 && listedMethods is null && facts.FirstOrDefault(f => f.Label == "Authentication method code (reported)") is { } methodCode)
+                authentication += " (reported code " + methodCode.Value + ")";
+            Fact("Authentication", authentication);
+            summary = "Authentication: " + authentication + ". " + summary;
+        }
         var sourceIp = isSignIn ? Text("ipAddress") ?? Text("source_ip_address") :
             isDirectoryAudit ? Text("initiatedBy.user.ipAddress") :
             isSafeLinksClick ? Text("UserIp", "UserIP") :
             Text("Operation") == "TIMailData" ? Text("SenderIp") : Text("ClientIP") ?? Text("ClientIPAddress") ?? Text("ActorIpAddress");
         var sourceIps = EventNormalizer.SourceAddress(sourceIp);
-        var behavior = isSafeLinksClick ? "safe-links-clicked" : isSignIn || isDirectoryAudit ? null : BehaviorCategory(Text("Operation"), Text("Workload"), Value("ResultStatus"));
+        var behavior = isSafeLinksClick ? "safe-links-clicked" : isSignIn || isDirectoryAudit ? null : BehaviorCategory(Text("Operation"), Text("Workload"), Value("ResultStatus"), Text("ItemType"));
         return item with { Provider = "Microsoft 365", SignInId = signInId, SignInAuditId = auditId, IsAuthentication = isAuthentication,
             BehaviorCategories = behavior is null ? [] : [behavior],
             BehaviorId = isSignIn ? signInId : behavior is null && !isAuthentication ? null : EventNormalizer.First(embedded?.RootElement ?? record, ["Id"]),
@@ -557,7 +583,7 @@ public static class Microsoft365Normalizer
             Ips = ips.Concat(sourceIps).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
     }
 
-    private static string? BehaviorCategory(string? operation, string? workload, JsonElement result)
+    private static string? BehaviorCategory(string? operation, string? workload, JsonElement result, string? itemType)
     {
         var status = result.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : result.ToString().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(status) && status is not ("succeeded" or "success" or "true" or "0")) return null;
@@ -565,6 +591,7 @@ public static class Microsoft365Normalizer
         {
             ("Exchange", "Send" or "SendAs" or "SendOnBehalf") => "email-sent",
             ("SharePoint" or "OneDrive", "SharingSet" or "SharingInvitationCreated" or "AnonymousLinkCreated" or "CompanyLinkCreated" or "SecureLinkCreated" or "AddedToSecureLink") => "sharing",
+            ("SharePoint" or "OneDrive", "FileAccessed" or "FileAccessedExtended" or "FilePreviewed") when itemType?.ToLowerInvariant() is not ("folder" or "list" or "site") => "file-opened",
             ("SharePoint" or "OneDrive", "FileDeleted" or "FileRecycled" or "FileDeletedFirstStageRecycleBin" or "FileDeletedSecondStageRecycleBin") => "file-deleted",
             ("SharePoint" or "OneDrive", "FileDownloaded" or "FileSyncDownloadedFull") => "file-downloaded",
             ("SharePoint" or "OneDrive", "FileUploaded" or "FileSyncUploadedFull") => "file-uploaded",
@@ -575,6 +602,18 @@ public static class Microsoft365Normalizer
 
     private static string? Scalar(JsonElement value) => value.ValueKind switch
     { JsonValueKind.String => value.GetString(), JsonValueKind.Number => value.GetRawText(), _ => null };
+
+    private static string AuthenticationStep(JsonElement step, bool includeDetails = false)
+    {
+        var method = EventNormalizer.First(step, ["authenticationMethod"]) ?? "Method not reported";
+        if (includeDetails && EventNormalizer.First(step, ["authenticationMethodDetail"]) is { } detail) method += " (" + detail + ")";
+        var result = EventNormalizer.Field(step, "succeeded").ValueKind switch
+        { JsonValueKind.True => "Succeeded", JsonValueKind.False => "Failed", _ => "Result not reported" };
+        var description = method + ": " + result;
+        if (EventNormalizer.First(step, ["authenticationStepResultDetail"]) is { } reason) description += " — " + reason.TrimEnd('.');
+        if (includeDetails && EventNormalizer.First(step, ["authenticationStepRequirement"]) is { } requirement) description += "; " + requirement;
+        return description;
+    }
 
     private static string? PropertyText(JsonElement value)
     {
@@ -613,7 +652,7 @@ public static class Microsoft365Normalizer
 
     private static string OperationTitle(string operation) => operation switch
     {
-        "FileAccessed" => "File accessed", "FilePreviewed" => "File previewed", "FileDownloaded" => "File downloaded", "FileUploaded" => "File uploaded",
+        "FileAccessed" => "File accessed", "FileAccessedExtended" => "File access continued", "FilePreviewed" => "File previewed", "FileDownloaded" => "File downloaded", "FileUploaded" => "File uploaded",
         "FileModified" => "File modified", "FileModifiedExtended" => "File modification continued", "FolderCreated" => "Folder created",
         "FileDeleted" => "File deleted", "FileRecycled" => "File recycled",
         "FileRenamed" => "File renamed", "FileMoved" => "File moved", "FileCopied" => "File copied",

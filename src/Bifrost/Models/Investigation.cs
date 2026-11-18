@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Bifrost.Models;
 
-public enum EmailSearchField { SenderOrRecipient, Sender, Recipient, Subject, NetworkMessageId, InternetMessageId }
+public enum EmailSearchField { SenderOrRecipient, Sender, Recipient, Subject, NetworkMessageId, InternetMessageId, SenderDisplayName }
 
 public sealed class InvestigationQuery : IValidatableObject
 {
@@ -39,6 +39,7 @@ public sealed record SecurityEvent(string Id, DateTimeOffset? Timestamp, string 
     IReadOnlyList<string> Ips, IReadOnlyList<string> Devices, JsonElement Raw)
 {
     public string? Provider { get; init; }
+    public UrlActivity? UrlActivity { get; init; }
     public string? SignInId { get; init; }
     public string? SignInAuditId { get; init; }
     public string? BehaviorId { get; init; }
@@ -58,6 +59,7 @@ public sealed record SecurityEvent(string Id, DateTimeOffset? Timestamp, string 
     public JsonElement? RelatedEmail { get; init; }
 }
 public sealed record EvidenceFact(string Label, string Value, DateTimeOffset? Timestamp = null);
+public sealed record UrlActivity(string Kind, string Outcome, IReadOnlyList<string> Urls);
 public sealed record SourceIpMatch(string Address, string? MatchedRange, bool IsPublic, string? NetworkLabel = null, string? NamedRange = null);
 public sealed record SourceNetworkAssessment(string Status, IReadOnlyList<SourceIpMatch> Addresses);
 public sealed record InvestigationResult(string Account, DateTimeOffset Start, DateTimeOffset End,

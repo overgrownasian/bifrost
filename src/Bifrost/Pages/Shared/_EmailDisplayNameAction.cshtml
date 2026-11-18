@@ -1,0 +1,16 @@
+@model Bifrost.Models.InvestigationQuery
+@{
+    var unavailable = Model.Start is null || Model.End is null ? "The investigation time range is unavailable. Run the email search again." :
+        Bifrost.Services.InvestigationSearch.ValidationError(Model.Account, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
+}
+@if (unavailable is null)
+{
+<button type="button" class="email-person email-sender email-display-name-card" data-display-name="@Model.Account" aria-haspopup="dialog" aria-controls="email-display-name-dialog" aria-label="Investigate sender display name @Model.Account">
+<span>Sender display name</span><strong>@Model.Account</strong><span class="email-display-name-hint">Investigate this display name</span>
+</button>
+<noscript><p class="email-role-note">Enable JavaScript to confirm and start this investigation.</p></noscript>
+}
+else
+{
+<div class="email-person email-sender"><span>Sender display name</span><strong>@Model.Account</strong><span>@unavailable</span></div>
+}

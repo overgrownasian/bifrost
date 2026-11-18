@@ -11,14 +11,15 @@
     if (emailField) {
         const updateEmailSearch = () => {
             const subject = emailField.value === "Subject", input = document.getElementById("Query_Account");
+            const senderName = emailField.value === "SenderDisplayName";
             const messageId = emailField.value === "NetworkMessageId" || emailField.value === "InternetMessageId";
             input.maxLength = messageId ? 1024 : 254;
             input.placeholder = emailField.value === "NetworkMessageId" ? "00000000-0000-0000-0000-000000000000" :
                 emailField.value === "InternetMessageId" ? "<message@example.com>" :
-                subject ? "Invoice review" : emailField.value === "Recipient" ? "recipient@example.com" : "sender@example.com";
+                subject ? "Invoice review" : senderName ? "Casey Sender" : emailField.value === "Recipient" ? "recipient@example.com" : "sender@example.com";
             document.querySelector('label[for="Query_Account"]').textContent = emailField.value === "NetworkMessageId" ? "Network message ID" :
                 emailField.value === "InternetMessageId" ? "Internet message ID" :
-                subject ? "Subject contains" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
+                subject ? "Subject contains" : senderName ? "Sender display name contains" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
         };
         emailField.addEventListener("change", updateEmailSearch); updateEmailSearch();
     }
@@ -42,9 +43,15 @@
     const investigatedReputation = document.getElementById("investigated-ip-reputation");
     if (investigatedReputation) window.BifrostReputation.render(investigatedReputation, data.account, data);
     const isIpInvestigation = document.getElementById("relationship-graph")?.dataset.investigationKind === "ip";
+    const isUrlInvestigation = document.getElementById("relationship-graph")?.dataset.investigationKind === "url";
+    const isDeviceInvestigation = document.getElementById("relationship-graph")?.dataset.investigationKind === "device";
+    const hasUserNodes = isIpInvestigation || isUrlInvestigation || isDeviceInvestigation;
+    const urlActivity = window.BifrostUrlInvestigation;
+    const urlPivot = urlActivity?.bindPivot();
     const byId = new Map(data.events.flatMap(event => (event.sourceRecords || [event]).map(original => [original.id, event])));
     let rows = [];
     const eventList = document.getElementById("event-list");
+    const caseSelection = window.BifrostTimelineSelection?.bind([sourceData]);
     const savedInvestigation = document.getElementById("investigation-cache-id");
     const navigationState = window.BifrostInvestigationNavigation;
     const restored = navigationState.load(savedInvestigation?.value);
@@ -56,7 +63,16 @@
     const behaviorPanel = document.getElementById("behavior-actions");
     const behavior = window.BifrostUserBehavior;
     const fileCategories = JSON.parse(document.getElementById("file-event-categories")?.textContent || "null");
-    if (!(fileCategories ? ["sharing", "access", "changes", "created", "deleted"].includes(state.behavior) : behavior.categories.some(category => category.key === state.behavior))) state.behavior = "";
+    if (!(fileCategories ? ["sharing", "access", "changes", "created", "deleted"].includes(state.behavior) : (isUrlInvestigation ? urlActivity : behavior).categories.some(category => category.key === state.behavior))) state.behavior = "";
+    if (isUrlInvestigation) {
+        for (const category of urlActivity.categories) {
+            const button = document.createElement("button"), count = document.createElement("strong"), label = document.createElement("span");
+            button.type = "button"; button.className = "behavior-action"; button.dataset.urlFilter = category.key;
+            label.textContent = category.label; button.append(count, label);
+            button.addEventListener("click", () => { state.behavior = state.behavior === category.key ? "" : category.key; applyFilters(); });
+            document.getElementById("url-filters").append(button);
+        }
+    }
     document.querySelectorAll("[data-file-filter]").forEach(button => button.addEventListener("click", () => {
         state.behavior = button.dataset.fileFilter; applyFilters();
     }));
@@ -136,6 +152,7 @@
         event = originals.find(record => record.id === sourceId) || originals[0];
         window.BifrostEmailInvestigation?.select(event);
         window.BifrostFileInvestigation?.select(event);
+        urlPivot?.select(event);
         const renderIps = (element, text) => window.BifrostIpInvestigation.render(element, text, event.ips);
         sourcePicker.value = event.id;
         const networkNote = signIns.networkDescription(event);
@@ -207,6 +224,7 @@
             node.classList.toggle("related", signIns.entityValues(event, node.dataset.type).some(value => value.toLowerCase() === node.dataset.value.toLowerCase()));
         });
         drawConnections();
+        if (scroll) window.BifrostCollapsible?.reveal(document.getElementById("detail-title"));
         if (scroll && matchMedia("(max-width: 720px)").matches) {
             document.getElementById("detail-title").focus({ preventScroll: true });
             document.querySelector(".inspector").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
@@ -235,6 +253,10 @@
             if (event.sourceRecords?.length > 1) detail.append(element("span", "/"), document.createTextNode(event.sourceRecords.length + " original logs"));
             copy.append(element("strong", event.title), detail);
             if (event.provider) copy.append(element("span", event.summary, "event-explanation"));
+            if (isUrlInvestigation && event.urlActivity) {
+                copy.append(element("span", (event.account || "No user reported") + " · " + (event.urlActivity.kind === "click" ? "Link click" : "Web request") + " · " + event.urlActivity.outcome, "event-explanation"));
+                copy.append(element("span", event.urlActivity.urls.join(" · "), "url-event-destination"));
+            }
             if (outside.length) copy.append(element("span", "Outside expected networks: " + outside.join(", "), "network-flag"));
             const relays = event.ips.filter(ip => data.ipDetails?.[ip]?.privateRelay);
             if (relays.length) copy.append(element("span", window.BifrostReputation.relayLabel(data.ipDetails[relays[0]]) + ": " + relays.join(", "), "private-relay-label"));
@@ -243,7 +265,8 @@
             row.append(time, marker, copy, element("span", event.severity, "severity " + event.severity));
             return row;
         });
-        eventList.replaceChildren(...rows);
+        eventList.replaceChildren(...rows.map((row, index) => caseSelection?.wrap(row, events[index]) ?? row));
+        caseSelection?.page(events);
         eventList.scrollTop = 0;
     }
 
@@ -265,11 +288,22 @@
             const filtered = state.kind !== "all" || state.source || state.entity || state.bucket !== null || state.outsideNetworks;
             setText("behavior-scope", report.some(item => item.ambiguous) ? "Multiple actor identities match this username. Search by full email to attribute behavior; matching timeline evidence remains available." :
                 (data.warnings.length ? "Partial counts. " : "") + (filtered ? "Counts follow timeline filters. " : "Counts cover the selected time range. ") +
-                (selected ? selected.label + ": " + selected.count + " actions / " + selected.recordCount + " evidence records. Select again to clear." : "Select an action to inspect its evidence."));
+                (selected ? selected.label + ": " + selected.count + " actions / " + selected.recordCount + " evidence records. Select again to clear." +
+                    (selected.key === "file-opened" ? " " + selected.detail : "") : "Select an action to inspect its evidence."));
         }
         if (fileCategories) {
             state.behaviorIds = state.behavior ? new Set(Object.keys(fileCategories).filter(id => fileCategories[id].includes(state.behavior))) : null;
             document.querySelectorAll("[data-file-filter]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.fileFilter === state.behavior)));
+        }
+        if (isUrlInvestigation) {
+            const scope = signIns.timelineEvents(data.events, { ...state, behaviorIds: null }, start, end);
+            state.behaviorIds = state.behavior ? new Set(scope.filter(event => urlActivity.matches(event, state.behavior)).map(event => event.id)) : null;
+            const filtered = signIns.timelineEvents(data.events, state, start, end);
+            urlActivity.render(urlActivity.summarize(filtered), state, value => cacheTime.format(new Date(value)), account => {
+                if (!account) { state.behavior = state.behavior === "unattributed" ? "" : "unattributed"; state.entity = null; }
+                else state.entity = state.entity?.type === "users" && state.entity.value.toLowerCase() === account.toLowerCase() ? null : { type: "users", value: account };
+                applyFilters();
+            }, urlActivity.summarize(scope).counts);
         }
         const page = signIns.timelinePage(data.events, state, start, end), count = page.total;
         state.page = page.page;
@@ -287,7 +321,7 @@
         if (state.kind === "activity") descriptions.push("Activity / snapshots excluded");
         if (state.kind === "snapshots") descriptions.push("Device status");
         if (state.outsideNetworks) descriptions.push("Source IP outside expected networks");
-        if (state.behavior) descriptions.push(fileCategories ? "File " + state.behavior : behavior.categories.find(category => category.key === state.behavior).label + " by " + data.account);
+        if (state.behavior) descriptions.push(fileCategories ? "File " + state.behavior : isUrlInvestigation ? urlActivity.categories.find(category => category.key === state.behavior).label : behavior.categories.find(category => category.key === state.behavior).label + " by " + data.account);
         if (state.source) descriptions.push(state.source.replace(/^provider:/, "").replaceAll("_", " "));
         if (state.entity) descriptions.push(state.entity.value);
         if (state.bucket !== null) descriptions.push(formatTime(new Date(start + state.bucket * bucketWidth).toISOString()) + " interval");
@@ -297,7 +331,7 @@
             button.classList.toggle("active", button.dataset.kind === state.kind);
             button.setAttribute("aria-pressed", button.dataset.kind === state.kind);
         });
-        document.querySelectorAll(".entity-node").forEach(node => {
+        document.querySelectorAll(".entity-node[type='button']").forEach(node => {
             const selected = state.entity?.type === node.dataset.type && state.entity?.value === node.dataset.value;
             node.classList.toggle("active", selected);
             node.setAttribute("aria-pressed", selected);
@@ -351,13 +385,22 @@
 
     function entityButton(value, type, count) {
         const button = document.createElement("button");
-        button.type = "button";
+        const opensUser = isDeviceInvestigation && type === "users";
+        button.type = opensUser ? "submit" : "button";
         button.className = "entity-node " + (type === "users" ? "user-node" : type === "devices" ? "device-node" : "ip-node");
         button.dataset.type = type;
         button.dataset.value = value;
         button.textContent = value;
-        button.setAttribute("aria-pressed", "false");
-        button.setAttribute("aria-label", value + ", " + count + " matching records. Filter timeline.");
+        if (opensUser) {
+            button.setAttribute("form", "user-investigation-form");
+            button.name = "Query.Account";
+            button.value = value;
+            button.title = "Open User Investigation using the same time range";
+            button.setAttribute("aria-label", value + ", " + count + " matching records. " + button.title + ".");
+        } else {
+            button.setAttribute("aria-pressed", "false");
+            button.setAttribute("aria-label", value + ", " + count + " matching records. Filter timeline.");
+        }
         const label = document.createElement("small");
         label.textContent = (isIpInvestigation ? (type === "users" ? "User/account" : type === "devices" ? "Device" : "IP address") + " · " : "") + count + (count === 1 ? " record" : " records");
         button.append(label);
@@ -390,7 +433,7 @@
             button.setAttribute("aria-label", button.getAttribute("aria-label") + " " + warning.textContent + ": " + sources + ".");
             button.append(warning);
         }
-        button.addEventListener("click", () => {
+        if (!opensUser) button.addEventListener("click", () => {
             state.entity = state.entity?.value === value && state.entity?.type === type ? null : { value, type };
             applyFilters();
         });
@@ -417,7 +460,9 @@
         });
     }
     function drawVisualizations() {
-        const connected = signIns.connectedEntities(data.events, state.outsideNetworks, isIpInvestigation);
+        const connected = signIns.connectedEntities(data.events, state.outsideNetworks, hasUserNodes);
+        if (isDeviceInvestigation) delete connected.devices;
+        if (isDeviceInvestigation && state.entity?.type === "users") state.entity = null;
         if (state.entity && !connected[state.entity.type]?.some(entity => entity.value.toLowerCase() === state.entity.value.toLowerCase())) state.entity = null;
         visualizedOutsideNetworks = state.outsideNetworks;
         document.querySelector(".visualizations").hidden = !!fileCategories || !data.events.length;
@@ -425,7 +470,7 @@
             document.getElementById("reputation-graph-legend").hidden = !window.BifrostReputation.listed(connected.ips.map(entity => entity.value), data).length;
             document.getElementById("more-entities").hidden = true;
             document.getElementById("entity-list").replaceChildren();
-            const columns = isIpInvestigation ? [["users", "user-nodes"], ["devices", "device-nodes"]] : [["devices", "device-nodes"], ["ips", "ip-nodes"]];
+            const columns = isIpInvestigation ? [["users", "user-nodes"], ["devices", "device-nodes"]] : [[hasUserNodes ? "users" : "devices", hasUserNodes ? "user-nodes" : "device-nodes"], ["ips", "ip-nodes"]];
             columns.forEach(([type, target]) => {
                 const entities = connected[type];
                 const column = document.getElementById(target);
@@ -481,6 +526,21 @@
         moreEntities.addEventListener("toggle", event => { state.expanded = event.target.open; saveNavigation(); });
     }
     applyFilters(false);
+    window.BifrostUserSignInLogs?.bind(sourceData, event => {
+        const target = byId.get(event.id);
+        if (!target) return;
+        clearFilters();
+        state.page = Math.floor(data.events.indexOf(target) / 100);
+        state.selected = target.id;
+        applyFilters(false);
+        selectEvent(target, true, event.id);
+        const row = rows.find(item => item.dataset.eventId === target.id);
+        if (row) {
+            window.BifrostCollapsible?.reveal(row);
+            row.focus({ preventScroll: true });
+            row.scrollIntoView({ block: "center" });
+        }
+    });
     document.querySelector('[data-detail-tab="' + state.detailTab + '"]').click();
     if (savedInvestigation && restored.scroll) requestAnimationFrame(() => window.scrollTo({ top: restored.scroll, behavior: "instant" }));
 })();

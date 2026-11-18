@@ -30,7 +30,7 @@
         if (direct) { button.removeAttribute("aria-haspopup"); button.removeAttribute("aria-controls"); }
         else { button.setAttribute("aria-haspopup", "dialog"); button.setAttribute("aria-controls", dialog.id); }
         chooser.replaceChildren();
-        choices.forEach((target, index) => chooser.add(new Option(target.field + ": " + target.value, String(index))));
+        choices.forEach((target, index) => chooser.add(new Option((target.field === "SenderDisplayName" ? "Sender display name" : target.field) + ": " + target.value, String(index))));
         chooser.value = choices.length ? "0" : "";
         update();
     }

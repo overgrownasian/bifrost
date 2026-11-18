@@ -15,9 +15,9 @@ internal static class MicrosoftSecurityChecks
             {"id":"alert-1","title":"A potentially malicious URL click was detected","status":"inProgress","severity":"high",
              "serviceSource":"microsoftDefenderForOffice365","investigationState":"pendingApproval","createdDateTime":"2026-11-13T22:34:51Z",
              "evidence":[{"@odata.type":"#microsoft.graph.security.userEvidence","userAccount":{"userPrincipalName":"alex@example.com"}},
-               {"@odata.type":"#microsoft.graph.security.analyzedMessageEvidence","subject":"Review request","p2Sender":{"emailAddress":"sender@example.net"},
+               {"@odata.type":"#microsoft.graph.security.analyzedMessageEvidence","subject":"Review request","p2Sender":{"emailAddress":"sender@example.net","displayName":"Casey Sender"},
                 "recipientEmailAddress":"alex@example.com","networkMessageId":"11111111-2222-3333-4444-555555555555","internetMessageId":"<review@example.net>",
-                "senderIp":"192.0.2.20","deliveryAction":"delivered","deliveryLocation":"inbox","verdict":"noThreatsFound","remediationStatus":"pendingApproval"},
+                "senderIp":"192.0.2.20","deliveryAction":"delivered","deliveryLocation":"inbox","verdict":"noThreatsFound","remediationStatus":"pendingApproval","urls":["https://example.net/document"]},
                {"@odata.type":"#microsoft.graph.security.urlEvidence","url":"https://example.net/review","verdict":"malicious","remediationStatus":"remediated"}]}
             """;
         var raw = Wrap(alert, "azure_windef_alerts");
@@ -34,6 +34,11 @@ internal static class MicrosoftSecurityChecks
         var targets = EmailMessages.SearchTargets(defender);
         check(targets.Contains(new("Subject", "Review request")) && targets.Contains(new("Sender", "sender@example.net")) && targets.Contains(new("Recipient", "alex@example.com")),
             "a Defender alert with one related message offers the existing email-investigation action");
+        check(InvestigationSearch.Matches(defender, "casey sender", InvestigationKind.Email, EmailSearchField.SenderDisplayName) &&
+            targets.Contains(new("SenderDisplayName", "Casey Sender")) && Fact(defender, "Evidence 2: Sender display name") == "Casey Sender",
+            "Adlumin Defender alerts preserve nested sender names for email discovery and navigation");
+        check(EmailSummaryBuilder.Build([defender]).Links.Single().Url == "https://example.net/document",
+            "nested message URLs survive normalization without promoting separate alert URL evidence into message links");
         var incident = Normalize("{\"id\":\"incident-1\",\"displayName\":\"URL click incident\",\"incidentWebUrl\":\"https://security.microsoft.com/incidents/1\",\"alerts\":[" + alert + "]}", "azure_windef_incidents");
         check(incident.Provider == "Microsoft Defender" && incident.IsDetection && Fact(incident, "Related alert count") == "1" && incident.RelatedEmail is not null,
             "endpoint Defender incidents expose nested alert and mail evidence");
@@ -44,6 +49,8 @@ internal static class MicrosoftSecurityChecks
             "Defender URL-click incidents open their nested email by message ID with subject, sender and recipient preserved");
         var multi = Normalize(alert.Replace("\"evidence\":[", "\"evidence\":[{\"@odata.type\":\"#microsoft.graph.security.analyzedMessageEvidence\",\"subject\":\"Different message\"},"), "azure_windef_alerts");
         check(multi.RelatedEmail is null, "multiple message evidence entries are not collapsed into a guessed single email");
+        check(!InvestigationSearch.Matches(multi, "Casey Sender", InvestigationKind.Email, EmailSearchField.SenderDisplayName),
+            "multiple nested messages do not attach one sender name to an unrelated message");
         check(Normalize("{\"evidence\":[", "azure_windef_alerts").Facts.Any(f => f.Label == "Embedded evidence"), "incomplete native Defender payload retains an explicit evidence notice");
 
         var data = JsonSerializer.Serialize(new { AlertDisplayName = "A potentially malicious URL click was detected", Severity = "High", Status = "New",

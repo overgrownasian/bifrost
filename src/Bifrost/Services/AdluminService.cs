@@ -23,10 +23,38 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
         var scanned = 0;
         long evidenceBytes = 0;
         var resultLimitReached = false;
+        var retained = new HashSet<string>();
+        // Find the reported email first. Integration-wide scans can exhaust their page budget on unrelated cloud activity.
+        // Contains searches also check integration pages because Adlumin's token search misses partial words.
+        var emailQueries = new[] { providerQuery }.OfType<string>().Concat(
+            providerQuery is null || emailField is EmailSearchField.SenderDisplayName or EmailSearchField.Subject
+                ? new[] { "office365_events", "google_workspace" } : []).Distinct(StringComparer.OrdinalIgnoreCase);
+        var searches = kind == InvestigationKind.Phishing
+            ? new[] { "UserSubmission", "phishing", "phish", "UserSubmissionTriage", "AdminSubmissionSubmitted", "AdminSubmissionTriage", "CustomSubmission", "google_workspace" }
+                .SelectMany(query => options.Endpoints.Where(endpoint => endpoint is "endpoint_data" or "complete_endpoint_data")
+                    .Select(endpoint => (Endpoint: endpoint, Query: (string?)query, Candidate: false))).ToArray()
+            : kind == InvestigationKind.Email
+            ? emailQueries.SelectMany(query =>
+                options.Endpoints.Where(endpoint => endpoint is "endpoint_data" or "complete_endpoint_data")
+                    .Select(endpoint => (Endpoint: endpoint, Query: (string?)query, Candidate: false))).ToArray()
+            : kind == InvestigationKind.URL
+            ? new[] { "iboss", "TIUrlClickData", InvestigationSearch.UrlCandidateQuery(account) }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                .SelectMany(query => options.Endpoints.Where(endpoint => endpoint != "detections").Select(endpoint => (Endpoint: endpoint, Query: (string?)query, Candidate: true)))
+                .Concat(options.Endpoints.Select(endpoint => (Endpoint: endpoint, Query: (string?)null, Candidate: false))).ToArray()
+            : options.Endpoints.Select(endpoint => (Endpoint: endpoint, Query: providerQuery, Candidate: false)).ToArray();
+        if (kind == InvestigationKind.Email && searches.Length == 0)
+            warnings.Add("Email search requires an Adlumin endpoint_data or complete_endpoint_data source for the Microsoft 365 and Google Workspace integrations. No other sources were searched.");
+        if (kind == InvestigationKind.Phishing && searches.Length == 0)
+            warnings.Add("Phishing reports require an Adlumin endpoint_data or complete_endpoint_data feed. Microsoft and Google audit coverage is unavailable.");
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(90));
-        foreach (var endpoint in options.Endpoints)
+        for (var searchIndex = 0; searchIndex < searches.Length; searchIndex++)
         {
+            var (endpoint, searchQuery, candidatePass) = searches[searchIndex];
+            var scope = kind == InvestigationKind.Phishing ? endpoint + " / " + searchQuery : kind == InvestigationKind.Email ? endpoint + " / " + (searchQuery switch {
+                "office365_events" => "Microsoft 365 contains coverage", "google_workspace" => "Google Workspace contains coverage",
+                _ => "Microsoft 365 / Google Workspace email matches" }) : endpoint;
+            var pageLimit = candidatePass ? 1 : options.MaxPagesPerEndpoint;
             try
             {
                 string? scroll = null;
@@ -35,7 +63,7 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                 var windowEnd = end;
                 var windowStart = options.PaginationMode == "Scroll" && end - start > TimeSpan.FromDays(1)
                     ? end.AddDays(-1) : start;
-                for (var page = 1; page <= options.MaxPagesPerEndpoint; page++)
+                for (var page = 1; page <= pageLimit; page++)
                 {
                     var parameters = new Dictionary<string, string?> { ["tenant_id"] = options.TenantId };
                     if (options.PaginationMode == "Page")
@@ -45,14 +73,14 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                         parameters["since"] = start.ToString("O");
                         parameters["until"] = end.ToString("O");
                         if (kind == InvestigationKind.User) parameters["search"] = account;
-                        else if (providerQuery is not null) parameters["search"] = providerQuery;
+                        else if (searchQuery is not null) parameters["search"] = searchQuery;
                     }
                     else if (scroll is not null) parameters["scroll_id"] = scroll;
                     else
                     {
                         parameters["start"] = windowStart.ToString("O");
                         parameters["end"] = windowEnd.ToString("O");
-                        if (providerQuery is not null) parameters["query"] = providerQuery;
+                        if (searchQuery is not null) parameters["query"] = searchQuery;
                     }
                     var url = QueryHelpers.AddQueryString(endpoint, parameters);
                     if (Encoding.UTF8.GetByteCount(url) >= 8192)
@@ -72,9 +100,11 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                         var item = EventNormalizer.Normalize(raw, endpoint, options.Fields, appConfiguration?["AzureAd:ClientId"]);
                         if (!seenRecords.Add(item.Id)) continue;
                         added++;
-                        if (InvestigationSearch.Matches(item, account, kind, emailField) &&
+                        if ((kind != InvestigationKind.Email || EmailMessages.AdluminIntegration(item) is not null) &&
+                            InvestigationSearch.Matches(item, account, kind, emailField) &&
                             (item.Timestamp is null || item.Timestamp >= start && item.Timestamp <= end))
                         {
+                            if (retained.Contains(item.Id)) continue;
                             var recordBytes = Encoding.UTF8.GetByteCount(raw.GetRawText());
                             if (events.Count >= MaxRecords || evidenceBytes + recordBytes > MaxEvidenceBytes)
                             {
@@ -83,7 +113,9 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                                 throw new InvalidDataException(FormattableString.Invariant($"Investigation {limit}. Retained {events.Count:N0} records ({evidenceBytes / 1048576d:0.0} MiB). Narrow the time range; results are incomplete."));
                             }
                             evidenceBytes += recordBytes;
+                            if (kind == InvestigationKind.URL) item = UrlEvidence.Enrich(item, account);
                             events.Add(item);
+                            retained.Add(item.Id);
                         }
                     }
                     if (records.Count > 0 && added == 0 && scroll is not null)
@@ -96,7 +128,7 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                     {
                         more = records.Count > 0 && !string.IsNullOrWhiteSpace(scroll) && (total is null || received < total);
                         if (string.IsNullOrWhiteSpace(scroll) && (total > received || total is null && records.Count >= 500))
-                            warnings.Add(endpoint + ": no continuation token was returned; results may be incomplete.");
+                            warnings.Add(scope + ": no continuation token was returned; results may be incomplete.");
                     }
                     if (!more)
                     {
@@ -107,36 +139,37 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
                         scroll = null;
                         received = 0;
                     }
-                    if (page == options.MaxPagesPerEndpoint)
-                        warnings.Add(endpoint + ": page limit reached. Narrow the time range for more complete results.");
+                    if (page == pageLimit && !candidatePass)
+                        warnings.Add(scope + ": page limit reached. Narrow the time range for more complete results.");
                 }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                warnings.Add(endpoint + ": request timed out. Results may be incomplete; narrow the time range and try again.");
+                warnings.Add(scope + ": request timed out. Results may be incomplete; narrow the time range and try again.");
             }
             catch (HttpRequestException)
             {
-                warnings.Add(endpoint + ": connection failed. Check connectivity and retry.");
+                warnings.Add(scope + ": connection failed. Check connectivity and retry.");
             }
             catch (JsonException)
             {
-                warnings.Add(endpoint + ": invalid JSON response. Verify the API contract.");
+                warnings.Add(scope + ": invalid JSON response. Verify the API contract.");
             }
             catch (InvalidDataException exception)
             {
-                warnings.Add(endpoint + ": " + exception.Message);
+                warnings.Add(scope + ": " + exception.Message);
             }
             if (resultLimitReached)
             {
-                var remaining = options.Endpoints.Skip(Array.IndexOf(options.Endpoints, endpoint) + 1).ToArray();
+                var remaining = searches.Skip(searchIndex + 1).Select(search => search.Endpoint).Distinct().ToArray();
                 if (remaining.Length > 0) warnings.Add("Sources not queried after the investigation limit: " + string.Join(", ", remaining) + ".");
                 break;
             }
         }
         if (events.Any(e => e.Timestamp is null))
             warnings.Add("Some records have no mapped timestamp. They appear at the end and are excluded from the activity chart.");
-        return new(account, start, end, false, EntraApplicationNames.Enrich(events.DistinctBy(e => e.Id).OrderByDescending(e => e.Timestamp).ToArray()), warnings, scanned);
+        return new(account, start, end, false, EntraApplicationNames.Enrich(events.DistinctBy(e => e.Id).OrderByDescending(e => e.Timestamp).ToArray()), warnings.Distinct().ToArray(), scanned) {
+            SearchSources = kind is InvestigationKind.Email or InvestigationKind.Phishing ? ["Adlumin: Microsoft 365 / Google Workspace"] : ["Adlumin"] };
     }
 
     private async Task<JsonDocument> RequestAsync(string url, bool continuation, CancellationToken cancellationToken)

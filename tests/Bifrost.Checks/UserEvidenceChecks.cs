@@ -31,16 +31,44 @@ internal static class UserEvidenceChecks
             Match(new { MailboxOwnerUPN = "exampleuser@example.com" }) &&
             Match(new { evidence = new[] { new { userAccount = new { userPrincipalName = "exampleuser@example.com" } } } }),
             "mail recipients, mailbox owners and Defender affected accounts retain participant evidence");
+        foreach (var operation in new[] { "Send", "SendAs", "SendOnBehalf", "sendas" })
+        {
+            var unrelatedSend = new { event_type = "office365_events", Operation = operation, Workload = "Exchange",
+                UserId = "sender@example.net", username_email = "exampleuser@example.com",
+                MailboxOwnerUPN = "exampleuser@example.com", SendOnBehalfOfUserSmtp = "exampleuser@example.com",
+                Item = new { To = new[] { "exampleuser@example.com" }, Cc = new[] { "exampleuser@example.com" },
+                    Bcc = new[] { "exampleuser@example.com" }, Recipients = new[] { "exampleuser@example.com" } } };
+            check(!Match(unrelatedSend) && !Match(new { _source = new { username_email = "exampleuser@example.com", message_raw = JsonSerializer.Serialize(unrelatedSend) } }),
+                $"{operation} excludes recipient-only, mailbox-owner, on-behalf and collector associations in flat and embedded logs");
+            check(Match(new { Operation = operation, UserId = "EXAMPLEUSER@example.com", ResultStatus = "Failed" }) &&
+                Match(new { message_raw = JsonSerializer.Serialize(new { Operation = operation, UserId = "delegate@example.net", SendAsUserSmtp = "EXAMPLEUSER@example.com" }) }),
+                $"{operation} includes the exact sending actor or send-as address, including failed attempts");
+        }
+        check(!Match(new { Operation = "Send", Recipients = new[] { "exampleuser@example.com" }, MailboxOwnerUPN = "exampleuser@example.com" }) &&
+            !Match(new { Operation = "SendAs", UserId = "exampleuser2@example.com", SendAsUserSmtp = "notexampleuser@example.com" }) &&
+            !Match(new { Operation = "SendAs", UserId = "exampleuser@other.example", SendAsUserSmtp = "exampleuser@other.example" }, "exampleuser@example.com"),
+            "send logs with missing or different sender identities cannot qualify via other participants or partial names");
+        check(!Match(new { UserId = "exampleuser@example.com", SendAsUserSmtp = "exampleuser@example.com",
+                message_raw = JsonSerializer.Serialize(new { Operation = "SendAs", UserId = "delegate@example.net", SendAsUserSmtp = "shared@example.net" }) }) &&
+            Match(new { action = "Send", UserId = @"EXAMPLE\exampleuser" }),
+            "native send identities override conflicting wrapper fields and flattened action aliases still match the sender");
+        check(!InvestigationSearch.Matches(Event(new { Operation = "Send", UserId = "sender@example.net" }) with {
+                Account = "exampleuser@example.com", Facts = [new("Mailbox owner", "exampleuser@example.com")] }, "exampleuser", InvestigationKind.User),
+            "normalized account and participant facts cannot bypass the outgoing-mail sender restriction");
         var end = DateTimeOffset.UtcNow;
-        var rows = new[] {
+        var rows = new object[] {
             new { UserId = "analyst@example.com", SourceFileName = "exampleuser-log-discovery.log", timewritten = end.AddMinutes(-1) },
-            new { UserId = "exampleuser@example.com", SourceFileName = "actual-file.txt", timewritten = end.AddMinutes(-1) }
+            new { UserId = "exampleuser@example.com", SourceFileName = "actual-file.txt", timewritten = end.AddMinutes(-1) },
+            new { Operation = "Send", UserId = "sender@example.net", Recipients = new[] { "exampleuser@example.com" }, timewritten = end.AddMinutes(-1) },
+            new { Operation = "SendAs", UserId = "delegate@example.net", SendAsUserSmtp = "exampleuser@example.com", timewritten = end.AddMinutes(-1) }
         };
-        using var client = new HttpClient(new Stub(JsonSerializer.Serialize(new { total_records = 2, data = rows }))) { BaseAddress = new("https://api.adlumin.com/v1/") };
+        using var client = new HttpClient(new Stub(JsonSerializer.Serialize(new { total_records = rows.Length, data = rows }))) { BaseAddress = new("https://api.adlumin.com/v1/") };
         var service = new AdluminService(client, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }));
         var result = await service.SearchAsync("exampleuser", end.AddDays(-1), end, default);
-        check(result.RecordsScanned == 2 && result.Events.Count == 1 && result.Events[0].Raw.GetProperty("SourceFileName").GetString() == "actual-file.txt",
-            "Adlumin broad-query candidates are filtered by identity before entering the timeline");
+        check(result.RecordsScanned == 4 && result.Events.Count == 2 &&
+            result.Events.Any(item => item.Raw.TryGetProperty("SourceFileName", out var name) && name.GetString() == "actual-file.txt") &&
+            result.Events.Any(item => item.Raw.TryGetProperty("Operation", out var operation) && operation.GetString() == "SendAs"),
+            "Adlumin broad-query candidates exclude unrelated send recipients while retaining actor and send-as evidence");
     }
     private sealed class Stub(string body) : HttpMessageHandler
     {

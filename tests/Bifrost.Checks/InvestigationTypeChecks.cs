@@ -15,8 +15,8 @@ internal static class InvestigationTypeChecks
             var query = new InvestigationQuery { Account = term, Kind = kind };
             return Validator.TryValidateObject(query, new(query), [], true);
         }
-        check(InvestigationType.All.Length == 5 && InvestigationType.All.Select(t => t.Slug).Distinct().Count() == 5,
-            "five investigation types have distinct navigation destinations");
+        check(InvestigationType.All.Length == 6 && InvestigationType.All.Select(t => t.Slug).Distinct().Count() == 6,
+            "six investigation types have distinct navigation destinations");
         check(Valid("WS-01.school.example", InvestigationKind.Device) && !Valid("WS-01 OR *", InvestigationKind.Device), "device searches validate a literal hostname");
         check(Valid("205.127.85.203", InvestigationKind.IP) && Valid("2001:db8::1", InvestigationKind.IP) &&
             !Valid("205.127.0.0/16", InvestigationKind.IP) && !Valid("127.1", InvestigationKind.IP) && !Valid("010.1.2.3", InvestigationKind.IP) &&
@@ -72,7 +72,7 @@ internal static class InvestigationTypeChecks
         var result = await service.SearchAsync("Monthly report.pdf", end.AddHours(-1), end, default, InvestigationKind.File);
         check(result.Events.Count == 1 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "Monthly", "live-service file search sends a safe prefilter and verifies the complete filename locally");
         var mailResponse = JsonSerializer.Serialize(new { data = new[] { "MailItemsAccessed", "Send", "TIMailData" }.Select(operation => new {
-            Operation = operation, MailboxOwnerUPN = "target@example.com", Recipients = new[] { "target@example.com" }, timewritten = end.AddMinutes(-10).ToString("O") }), total_records = 3 });
+            event_type = "office365_events", Operation = operation, MailboxOwnerUPN = "target@example.com", Recipients = new[] { "target@example.com" }, timewritten = end.AddMinutes(-10).ToString("O") }), total_records = 3 });
         using var mailClient = new HttpClient(new QueryHandler(mailResponse)) { BaseAddress = new("https://api.adlumin.com/v1/") };
         var mailResult = await new AdluminService(mailClient, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }))
             .SearchAsync("target@example.com", end.AddHours(-1), end, default, InvestigationKind.Email);

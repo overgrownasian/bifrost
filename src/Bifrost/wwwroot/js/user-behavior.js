@@ -5,6 +5,7 @@
         { key: "web-browsing", label: "Web Browsing", detail: "iboss web request records, including allowed, blocked and connection requests. Counts requests, not unique sites or confirmed page visits." },
         { key: "email-sent", label: "Email sends", detail: "Recorded Send, Send as and Send on behalf actions by this actor." },
         { key: "sharing", label: "Sharing actions", detail: "Shares, new access grants, invitations and sharing links. Does not establish recipient access." },
+        { key: "file-opened", label: "File opens", detail: "Google Drive views/previews and OneDrive/SharePoint access/preview records. Includes continued access and possible background activity; not proof of reading. Select an event for document details and Investigate file." },
         { key: "file-deleted", label: "File deletions", detail: "File deletion, trash and recycle-bin deletion records." },
         { key: "file-downloaded", label: "File downloads", detail: "File downloads, including full file sync downloads." },
         { key: "file-uploaded", label: "File uploads", detail: "File uploads, including full file sync uploads." },

@@ -45,6 +45,30 @@ internal static class EmailMessageChecks
             !Match("delegate@example.net", EmailSearchField.SenderOrRecipient), "sender and recipient searches match exact addresses without conflating the actor");
         check(Match("review: q4 &", EmailSearchField.Subject) && !Match("Q4 & missing", EmailSearchField.Subject) &&
             !Match("Invoice", EmailSearchField.SenderOrRecipient), "subject search matches a case-insensitive phrase only in the subject");
+        var named = Event(new { _source = new { message_raw = JsonSerializer.Serialize(new {
+            Subject = "Different subject", SenderDisplayName = "Dr. Casey Sender", SenderFromAddress = "mail@example.net",
+            From = new { EmailAddress = new { Address = "mail@example.net", Name = "Casey Sender" } },
+            P2Sender = "\"Casey Sender\" <mail@example.net>", UserDisplayName = "Unrelated Actor",
+            ToRecipients = new[] { new { Address = "recipient@example.net", Name = "Unrelated Recipient" } }
+        }) } });
+        var namedRecord = EmailMessages.Read(named);
+        check(namedRecord.SenderDisplayNames.SequenceEqual(["Dr. Casey Sender", "Casey Sender"]) &&
+            EmailMessages.Matches(namedRecord, "sey sen", EmailSearchField.SenderDisplayName) &&
+            !EmailMessages.Matches(namedRecord, "mail@example.net", EmailSearchField.SenderDisplayName) &&
+            !EmailMessages.Matches(namedRecord, "Unrelated", EmailSearchField.SenderDisplayName) &&
+            !EmailMessages.Matches(namedRecord, "Different", EmailSearchField.SenderDisplayName),
+            "sender display-name contains search reads explicit and structured From names without matching addresses, subjects, recipients or actors");
+        check(EmailMessages.Read(related with { RelatedEmail = JsonSerializer.SerializeToElement(new { SenderDisplayName = "Related Sender" }) })
+                .SenderDisplayNames.SequenceEqual(["Related Sender"]) &&
+            EmailMessages.SearchTargets(named).Contains(new("SenderDisplayName", "Casey Sender")) &&
+            EmailMessages.Group([named]).Single().SenderDisplayNames.Length == 2 &&
+            EmailSummaryBuilder.Build([named]).SenderDisplayNames.Length == 2,
+            "display names survive related email evidence, inspector pivots, message grouping and summary building");
+        check(InvestigationSearch.ValidationError("O'Brien | take 1", InvestigationKind.Email, EmailSearchField.SenderDisplayName) is null &&
+            InvestigationSearch.ValidationError("李 明", InvestigationKind.Email, EmailSearchField.SenderDisplayName) is null &&
+            new[] { "***", "line\nbreak", new string('x', 255) }.All(value => InvestigationSearch.ValidationError(value, InvestigationKind.Email, EmailSearchField.SenderDisplayName) is not null) &&
+            InvestigationSearch.ProviderQuery("sey Sen", InvestigationKind.Email, EmailSearchField.SenderDisplayName) == "sey",
+            "display-name validation accepts literal names and derives a safe token for targeted retrieval before broader contains coverage");
         check(InvestigationSearch.ValidationError("Invoice: (Q4) OR *", InvestigationKind.Email, EmailSearchField.Subject) is null &&
             InvestigationSearch.ProviderQuery("Invoice: (Q4) OR *", InvestigationKind.Email, EmailSearchField.Subject) == "Invoice" &&
             InvestigationSearch.ProviderQuery("AND OR NOT", InvestigationKind.Email, EmailSearchField.Subject) is null,
@@ -80,14 +104,22 @@ internal static class EmailMessageChecks
 
         var end = DateTimeOffset.UtcNow;
         var handler = new QueryHandler(JsonSerializer.Serialize(new { total_records = 3, data = new[] {
-            new { Id = "match", Subject = "Invoice review", P1Sender = "sender@example.net", timewritten = end.AddMinutes(-5) },
-            new { Id = "different", Subject = "Invoice overdue", P1Sender = "sender@example.net", timewritten = end.AddMinutes(-5) },
-            new { Id = "body-only", Subject = "Other subject", P1Sender = "Invoice review", timewritten = end.AddMinutes(-5) } } }));
+            new { event_type = "office365_events", Id = "match", Subject = "Invoice review", P1Sender = "sender@example.net", timewritten = end.AddMinutes(-5) },
+            new { event_type = "office365_events", Id = "different", Subject = "Invoice overdue", P1Sender = "sender@example.net", timewritten = end.AddMinutes(-5) },
+            new { event_type = "office365_events", Id = "body-only", Subject = "Other subject", P1Sender = "Invoice review", timewritten = end.AddMinutes(-5) } } }));
         using var client = new HttpClient(handler) { BaseAddress = new("https://api.adlumin.com/v1/") };
         var service = new AdluminService(client, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }));
         var result = await service.SearchAsync("Invoice review", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.Subject);
-        check(result.Events.Count == 1 && result.RecordsScanned == 3 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "Invoice",
-            "Adlumin subject search passes the mode through and checks the complete phrase locally");
+        check(result.Events.Count == 1 && result.RecordsScanned == 9 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "google_workspace",
+            "Adlumin subject search requests integrations and checks source identity and the complete phrase locally");
+        var nameHandler = new QueryHandler(JsonSerializer.Serialize(new { total_records = 2, data = new[] {
+            new { event_type = "office365_events", Id = "sender-name", SenderDisplayName = "Casey Sender", Subject = "Other", timewritten = end.AddMinutes(-5) },
+            new { event_type = "office365_events", Id = "subject-only", SenderDisplayName = "Other", Subject = "Casey Sender", timewritten = end.AddMinutes(-5) } } }));
+        using var nameClient = new HttpClient(nameHandler) { BaseAddress = new("https://api.adlumin.com/v1/") };
+        var nameResult = await new AdluminService(nameClient, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }))
+            .SearchAsync("SEY SEN", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
+        check(nameResult.Events.Count == 1 && nameResult.RecordsScanned == 6 && QueryHelpers.ParseQuery(nameHandler.Url!.Query)["query"] == "google_workspace",
+            "Adlumin display-name discovery checks partial names within integration-scoped results and omits unrelated subjects");
     }
     public static async Task Routes(InvestigationCache cache, ClaimsPrincipal owner, string networkVersion,
         Func<string, Task<HttpResponseMessage>> get, Action<bool, string> check)
@@ -96,8 +128,8 @@ internal static class EmailMessageChecks
         var query = new InvestigationQuery { Kind = InvestigationKind.Email, EmailField = EmailSearchField.Subject, Account = "Budget <review>", Hours = 24 };
         var events = Enumerable.Range(0, 52).Select(index => EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new {
             Id = "email-route-" + index, Operation = "TIMailData", Subject = "Budget <review> & plans",
-            NetworkMessageId = "message-" + (index == 51 ? 0 : index), P1Sender = "sender@example.net",
-            Recipients = new[] { "recipient" + index + "@example.com" }, timewritten = end.AddMinutes(-index)
+            NetworkMessageId = "message-" + (index == 51 ? 0 : index), P1Sender = "sender@example.net", SenderDisplayName = "Casey <Sender>",
+            Recipients = new[] { "recipient" + index + "@example.com" }, Urls = new[] { "https://example.test/review?a=1&b=2" }, timewritten = end.AddMinutes(-index)
         }), "endpoint_data", new())).ToArray();
         var result = new InvestigationResult(query.Account, end.AddDays(-1), end, false, events, [], 52) { NetworkPolicyVersion = networkVersion };
         var saved = cache.Save(owner, query, result)!;
@@ -107,9 +139,25 @@ internal static class EmailMessageChecks
         check(response.StatusCode == HttpStatusCode.OK && html.Contains("id=\"email-results-title\"") && !html.Contains("id=\"investigation-data\"") &&
             html.Contains("Budget &lt;review&gt; &amp; plans") && html.Contains("value=\"Subject\" selected=\"selected\"") &&
             html.Contains("Page 1 of 2"), "email result route restores search mode, escapes subjects and shows a paginated message list before the workbench");
+        check(System.Text.RegularExpressions.Regex.Matches(html, "aria-label=\"Email results pages\"").Count == 2 &&
+            html.Contains("of 51 emails") && html.IndexOf("Email results pages", StringComparison.Ordinal) < html.IndexOf("email-result-list", StringComparison.Ordinal),
+            "email page controls appear above and below the list with the full result count");
+        check(html.Contains("Display names: Casey &lt;Sender&gt;") && html.Contains("value=\"SenderDisplayName\""),
+            "email results display encoded sender names beside addresses and expose the display-name search option");
         var selected = EmailMessages.Group(events).Single(message => message.NetworkIds.Contains("message-0"));
         var selectedPath = path + "&message=" + selected.Key + "&emailPage=2";
         var selectedHtml = await (await get(selectedPath)).Content.ReadAsStringAsync();
+        check(selectedHtml.Contains("id=\"email-display-name-dialog\"") &&
+            selectedHtml.Contains("aria-label=\"Investigate sender display name Casey &lt;Sender&gt;\"") &&
+            selectedHtml.Contains("<strong>Casey &lt;Sender&gt;</strong>") && !selectedHtml.Contains("Display names:"),
+            "selected email displays the encoded sender name in an investigation card beneath reported senders rather than a footnote");
+        var nameForm = System.Text.RegularExpressions.Regex.Match(selectedHtml, "<form[^>]*id=\"email-display-name-form\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        var nameFields = System.Text.RegularExpressions.Regex.Matches(nameForm, "name=\"([^\"]+)\"[^>]*value=\"([^\"]*)\"")
+            .ToDictionary(match => match.Groups[1].Value, match => WebUtility.HtmlDecode(match.Groups[2].Value));
+        check(nameForm.Contains("action=\"/investigate/email\"") && nameForm.Contains("cancel-display-name-investigation") &&
+            nameFields["Query.Kind"] == "Email" && nameFields["Query.EmailField"] == "SenderDisplayName" && nameFields["Query.Hours"] == "0" &&
+            nameFields["__RequestVerificationToken"].Length > 0 && DateTimeOffset.Parse(nameFields["Query.Start"]) == result.Start && DateTimeOffset.Parse(nameFields["Query.End"]) == result.End,
+            "display-name confirmation form preserves email search mode, antiforgery and the original evidence time window");
         var json = System.Text.RegularExpressions.Regex.Match(selectedHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value;
         using var parsed = JsonDocument.Parse(json);
         check(parsed.RootElement.GetProperty("events").GetArrayLength() == 2 && selectedHtml.Contains("Back to emails") &&
@@ -119,6 +167,11 @@ internal static class EmailMessageChecks
         check(selectedHtml.Contains("id=\"email-connections-title\"") && !selectedHtml.Contains("id=\"relationship-graph\"") &&
             selectedHtml.Contains("Delivery not confirmed") && selectedHtml.Contains("Timeline filters below do not change this summary"),
             "selected emails replace device/IP relationships with message participants and keep unknown delivery and summary scope explicit");
+        var linkForm = System.Text.RegularExpressions.Regex.Match(selectedHtml, "<form[^>]*class=\"email-link-investigation\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        string LinkField(string name) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(linkForm, "name=\"" + name + "\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
+        check(LinkField("Query.Account") == "https://example.test/review?a=1&b=2" && DateTimeOffset.Parse(LinkField("Query.Start")) == result.Start &&
+            DateTimeOffset.Parse(LinkField("Query.End")) == result.End && LinkField("__RequestVerificationToken").Length > 0,
+            "email links can be investigated from the initial page before the asynchronous summary finishes");
         var pageTwo = await (await get(path + "&emailPage=2")).Content.ReadAsStringAsync();
         check(pageTwo.Contains("Page 2 of 2") && System.Text.RegularExpressions.Regex.Matches(pageTwo, "class=\"email-result-row\"").Count == 1 &&
             !pageTwo.Contains("id=\"investigation-data\""), "back navigation restores the second message-list page from cached evidence");

@@ -1,0 +1,13 @@
+@model Bifrost.Models.InvestigationResult
+<details id="user-sign-in-logs" class="panel user-sign-in-logs">
+<summary class="section-heading"><h2>Sign-in logs <span id="user-sign-in-count" class="count">0</span></h2><span>@(Model.IsDemo ? "Sample evidence" : Model.Warnings.Count > 0 ? "Adlumin / partial" : "Adlumin evidence")</span></summary>
+<div class="user-sign-in-content">
+<p id="user-sign-in-scope" class="user-sign-in-note">Sign-ins for this account from the loaded Adlumin evidence. Timeline filters do not change this table.</p>
+<div id="user-sign-in-scroll" class="user-sign-in-scroll" role="region" aria-label="Sign-in log table" tabindex="0">
+<table class="user-sign-in-table"><caption class="sr-only">Sign-in logs from loaded Adlumin evidence. Select a date to go to its investigation timeline entry.</caption><thead><tr id="user-sign-in-columns"></tr></thead><tbody id="user-sign-in-rows"></tbody></table>
+</div>
+<p id="user-sign-in-empty" class="user-sign-in-note" hidden>No sign-in logs for this account were found in the loaded Adlumin evidence.</p>
+<div class="user-sign-in-footer"><p id="user-sign-in-status" role="status"></p><div id="user-sign-in-pagination" hidden><button type="button" id="user-sign-in-previous" class="secondary-button">Previous</button><button type="button" id="user-sign-in-next" class="secondary-button">Next</button></div></div>
+<noscript><p class="user-sign-in-note">Enable JavaScript to view the sign-in log table.</p></noscript>
+</div>
+</details>

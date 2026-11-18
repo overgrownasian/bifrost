@@ -1,0 +1,27 @@
+.user-sign-in-logs{margin-bottom:22px}
+.user-sign-in-logs>summary{cursor:pointer;list-style:none}
+.user-sign-in-logs>summary::-webkit-details-marker{display:none}
+.user-sign-in-logs>summary h2{flex:1}
+.user-sign-in-logs>summary:after{content:"";flex:0 0 auto;width:6px;height:6px;margin:3px 10px 0;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(225deg)}
+.user-sign-in-logs[open]>summary:after{transform:rotate(45deg);margin-top:-3px}
+.user-sign-in-logs>summary:focus-visible,.user-sign-in-scroll:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.user-sign-in-content{border-top:1px solid var(--line)}
+.user-sign-in-note{color:var(--muted);font-size:11px;line-height:1.6;margin:12px 20px}
+.user-sign-in-scroll{overflow:auto;max-height:510px}
+.user-sign-in-table{width:100%;min-width:1540px;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px;text-align:left}
+.user-sign-in-table th{position:sticky;top:0;background:var(--surface);z-index:1;font-weight:600;border-bottom:1px solid var(--line)}
+.user-sign-in-table :is(th,td){padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.user-sign-in-table td{border-bottom:1px solid var(--line);height:35px}
+.user-sign-in-table th:nth-child(1){width:190px}.user-sign-in-table th:nth-child(2){width:160px}.user-sign-in-table th:nth-child(3){width:220px}.user-sign-in-table th:nth-child(7){width:160px}.user-sign-in-table th:nth-child(8){width:190px}
+.user-sign-in-table th button{display:flex;align-items:center;gap:8px;padding:3px 0;width:100%;border:0;background:transparent;text-align:left;color:var(--text);font:inherit}
+.user-sign-in-table th button:after{content:"↕";margin-left:auto;color:var(--muted)}
+.user-sign-in-table th[aria-sort=ascending] button:after{content:"↑";color:var(--cyan)}
+.user-sign-in-table th[aria-sort=descending] button:after{content:"↓";color:var(--cyan)}
+.user-sign-in-table tbody tr{cursor:pointer}
+.user-sign-in-table tbody tr:hover,.user-sign-in-table tbody tr:focus-within{background:#173b4f}
+.user-sign-in-table .user-sign-in-select{padding:0;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;white-space:nowrap}
+.user-sign-in-table button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.user-sign-in-table .signin-success{color:var(--teal)}.user-sign-in-table .signin-failure{color:var(--amber)}.user-sign-in-table .signin-unknown{color:var(--muted)}
+.user-sign-in-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;color:var(--muted);font-size:11px}
+.user-sign-in-footer p{margin:0}.user-sign-in-footer button+button{margin-left:8px}
+@media(max-width:600px){.user-sign-in-logs>summary{gap:8px}.user-sign-in-note{margin:12px 16px}.user-sign-in-footer{padding:12px 16px;flex-wrap:wrap}}

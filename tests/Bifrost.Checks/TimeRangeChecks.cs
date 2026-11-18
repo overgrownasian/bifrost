@@ -5,6 +5,7 @@ using Bifrost.Models;
 using Bifrost.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
 
 internal static class TimeRangeChecks
 {
@@ -37,7 +38,8 @@ internal static class TimeRangeChecks
         using var ipInfo = new IpInfoService(new NoRequests(), Options.Create(new IpInfoOptions()), networks);
         var reputation = new IpReputationService(new NoRequests(), Options.Create(new IpReputationOptions { Enabled = false }), Path.GetTempPath());
         var privateRelay = new ApplePrivateRelayService(new NoRequests(), Options.Create(new ApplePrivateRelayOptions { Enabled = false }), Path.GetTempPath(), TimeProvider.System);
-        var service = new InvestigationService(new AdluminService(client, options), options, ipInfo, networks, reputation, privateRelay);
+        var graph = new GraphEmailSummaryService(new NoRequests(), new GraphConnection(new ConfigurationBuilder().Build()), new(false));
+        var service = new InvestigationService(new AdluminService(client, options), options, ipInfo, networks, reputation, privateRelay, graph);
         var result = await service.SearchAsync(query, default);
         var sent = QueryHelpers.ParseQuery(handler.Url!.Query);
         check(DateTimeOffset.Parse(sent["since"]!) == query.Start && DateTimeOffset.Parse(sent["until"]!) == query.End &&

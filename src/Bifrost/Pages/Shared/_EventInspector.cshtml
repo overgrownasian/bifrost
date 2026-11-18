@@ -9,14 +9,18 @@
 <button type="button" class="secondary-button locker-save-action" id="save-selected-evidence" disabled>Save to case</button>
 @if (Equals(ViewData["InvestigationKind"], Bifrost.Models.InvestigationKind.User))
 { <button type="button" class="secondary-button" id="investigate-selected-email" aria-haspopup="dialog" aria-controls="email-investigation-dialog" hidden>Investigate email</button>
-<button type="button" class="secondary-button" id="investigate-selected-file" hidden>Investigate file</button> }
+<button type="button" class="secondary-button" id="investigate-selected-file" hidden>Investigate file</button>
+<button type="button" class="secondary-button" id="investigate-selected-url" hidden>Investigate URL</button> }
 </div>
+<section id="detail-document-links" class="document-links" aria-labelledby="document-links-title" hidden><h4 id="document-links-title">Document links</h4><ul id="document-link-list"></ul><p>Built from this log. Opens in a new tab using your signed-in account; access is required.</p></section>
 <div class="segmented detail-tabs" aria-label="Detail view"><button type="button" class="active" data-detail-tab="evidence" aria-pressed="true">Evidence</button><button type="button" data-detail-tab="raw" aria-pressed="false">Raw record</button></div>
 <div id="detail-evidence">
 <section id="ip-context" hidden aria-labelledby="ip-context-title"><h4 id="ip-context-title">IP network context</h4><div id="detail-ip-context"></div><p class="ip-context-note">IP data by <a href="https://ipinfo.io" target="_blank" rel="noopener noreferrer">IPinfo Lite</a>.</p></section>
+<section aria-labelledby="record-details-title"><h4 id="record-details-title">Record details</h4>
 <p class="record-interpretation" id="detail-interpretation"></p><p id="detail-authentication-network" class="authentication-network-note" hidden></p><dl class="detail-fields"><dt>Recorded at</dt><dd id="detail-time"></dd><dt id="detail-account-label">Account in record</dt><dd id="detail-account"></dd><dt>Devices</dt><dd id="detail-devices"></dd><dt>IP addresses</dt><dd id="detail-ips"></dd></dl>
+</section>
 <section id="provider-details" hidden><h4 id="provider-details-title"></h4><dl class="detail-fields" id="detail-facts"></dl></section>
 </div>
-<div id="detail-raw" hidden><div class="raw-toolbar"><span>Original JSON</span><button type="button" class="text-button" id="copy-record">Copy JSON</button></div><pre id="raw-json" tabindex="0"></pre><span id="copy-status" role="status"></span></div>
+<section id="detail-raw" hidden><header class="raw-toolbar"><h4>Original JSON</h4><button type="button" class="text-button" id="copy-record">Copy JSON</button></header><pre id="raw-json" tabindex="0"></pre><span id="copy-status" role="status"></span></section>
 </div>
 </aside>

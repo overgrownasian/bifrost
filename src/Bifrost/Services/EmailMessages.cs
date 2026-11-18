@@ -7,17 +7,33 @@ using Bifrost.Models;
 namespace Bifrost.Services;
 
 public sealed record EmailRecord(string EventId, string? Subject, string[] Senders, string[] Recipients,
-    string? NetworkId, string? InternetId, DateTimeOffset? Timestamp, bool IsMailAccess);
+    string? NetworkId, string? InternetId, DateTimeOffset? Timestamp, bool IsMailAccess)
+{
+    public string[] SenderDisplayNames { get; init; } = [];
+}
 public sealed record EmailSearchTarget(string Field, string Value);
 public sealed record EmailMessage(string Key, string[] Subjects, string[] Senders, string[] Recipients,
     string[] EventIds, string[] NetworkIds, string[] InternetIds, DateTimeOffset? Latest)
 {
+    public string[] SenderDisplayNames { get; init; } = [];
     public string Subject => Subjects.FirstOrDefault() ?? "Subject not reported";
     public bool HasMessageId => NetworkIds.Length > 0 || InternetIds.Length > 0;
 }
 
 public static class EmailMessages
 {
+    public static string? AdluminIntegration(SecurityEvent item)
+    {
+        if (item.Source is not ("endpoint_data" or "complete_endpoint_data")) return null;
+        var record = item.Raw.TryGetProperty("_source", out var inner) ? inner : item.Raw;
+        foreach (var integration in new[] { "office365_events", "google_workspace" })
+            if (string.Equals(EventNormalizer.First(record, ["event_type"]), integration, StringComparison.OrdinalIgnoreCase) ||
+                integration == "google_workspace" && EventNormalizer.Field(record, "google_workspace").ValueKind == JsonValueKind.True ||
+                integration == "office365_events" && (EventNormalizer.Field(record, "o365_data").ValueKind == JsonValueKind.True ||
+                    EventNormalizer.Field(record, "0365_data").ValueKind == JsonValueKind.True)) return integration;
+        return null;
+    }
+
     public static EmailSearchTarget? DirectTarget(SecurityEvent item)
     {
         var email = Read(item);
@@ -42,7 +58,7 @@ public static class EmailMessages
                 targets.Add(new(field.ToString(), value!.Trim()));
         }
         var hasMailContext = email.IsMailAccess || email.NetworkId is not null || email.InternetId is not null ||
-            email.Senders.Length > 0 || email.Recipients.Length > 0 || item.BehaviorCategories.Contains("email-sent");
+            email.Senders.Length > 0 || email.SenderDisplayNames.Length > 0 || email.Recipients.Length > 0 || item.BehaviorCategories.Contains("email-sent");
         if (hasMailContext) Add(EmailSearchField.Subject, email.Subject);
         if (email.IsMailAccess)
         {
@@ -56,6 +72,7 @@ public static class EmailMessages
                                 Add(EmailSearchField.Subject, EventNormalizer.First(message, ["Subject"]));
         }
         foreach (var sender in email.Senders) Add(EmailSearchField.Sender, sender);
+        foreach (var name in email.SenderDisplayNames) Add(EmailSearchField.SenderDisplayName, name);
         foreach (var recipient in email.Recipients) Add(EmailSearchField.Recipient, recipient);
         return targets.DistinctBy(target => (target.Field, target.Value.ToUpperInvariant())).ToArray();
     }
@@ -79,7 +96,28 @@ public static class EmailMessages
             string.Equals(Text("AppName"), "Mail", StringComparison.OrdinalIgnoreCase)) networkId = Text("SourceId");
         if (Guid.TryParse(networkId, out var guid)) networkId = guid == Guid.Empty ? null : guid.ToString("D");
         return new(item.Id, Text("Item.Subject", "Subject", "subject"), senders, Addresses(RecipientPaths),
-            Identifier(networkId), Identifier(Text("Item.InternetMessageId", "InternetMessageId", "internetMessageId")), item.Timestamp, access);
+            Identifier(networkId), Identifier(Text("Item.InternetMessageId", "InternetMessageId", "internetMessageId")), item.Timestamp, access) {
+            SenderDisplayNames = roots.SelectMany(root => new[] { "SenderDisplayName", "senderDisplayName", "SenderFromName", "SenderName", "sender_display_name", "sender_name" }
+                .Select(path => EventNormalizer.First(root, [path]))
+                .Concat(SenderPaths.SelectMany(path => ReadDisplayNames(EventNormalizer.Field(root, path)))))
+                .OfType<string>().Select(value => value.Trim()).Where(value => value.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+    }
+
+    private static IEnumerable<string> ReadDisplayNames(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array) return value.EnumerateArray().SelectMany(ReadDisplayNames).ToArray();
+        if (value.ValueKind == JsonValueKind.Object)
+            return EventNormalizer.First(value, ["Name", "name", "DisplayName", "displayName", "emailAddress.name", "EmailAddress.Name"]) is { } name ? [name] : [];
+        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString())) return [];
+        try
+        {
+            var addresses = new MailAddressCollection();
+            addresses.Add(value.GetString()!.Replace(';', ',').Replace('\n', ','));
+            return addresses.Where(address => address.Address.Contains('@') && address.DisplayName.Length > 0)
+                .Select(address => address.DisplayName).ToArray();
+        }
+        catch (FormatException) { return []; }
     }
 
     private static string? Identifier(string? value) => string.IsNullOrWhiteSpace(value) || value.Length > 1024 || value.Any(char.IsControl) ? null : value;
@@ -101,6 +139,7 @@ public static class EmailMessages
         EmailSearchField.NetworkMessageId => Guid.TryParse(term, out var id) && string.Equals(record.NetworkId, id.ToString("D"), StringComparison.OrdinalIgnoreCase),
         EmailSearchField.InternetMessageId => string.Equals(record.InternetId, term, StringComparison.Ordinal),
         EmailSearchField.Subject => record.Subject?.Contains(term, StringComparison.OrdinalIgnoreCase) == true,
+        EmailSearchField.SenderDisplayName => record.SenderDisplayNames.Any(name => name.Contains(term, StringComparison.OrdinalIgnoreCase)),
         EmailSearchField.Sender => record.Senders.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.Recipient => record.Recipients.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.SenderOrRecipient => record.Senders.Concat(record.Recipients).Contains(term, StringComparer.OrdinalIgnoreCase),
@@ -132,6 +171,8 @@ public static class EmailMessages
             group.Select(record => record.EventId).Distinct(StringComparer.Ordinal).ToArray(),
             group.Select(record => record.NetworkId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             group.Select(record => record.InternetId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
-            group.Max(record => record.Timestamp))).OrderByDescending(message => message.Latest).ThenBy(message => message.Key).ToArray();
+            group.Max(record => record.Timestamp)) {
+                SenderDisplayNames = group.SelectMany(record => record.SenderDisplayNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+            }).OrderByDescending(message => message.Latest).ThenBy(message => message.Key).ToArray();
     }
 }

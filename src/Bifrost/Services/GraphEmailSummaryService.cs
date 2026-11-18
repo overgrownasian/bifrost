@@ -14,7 +14,13 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
     public const int RecordLimit = 2000;
     public bool CanSearch => connection.IsConfigured && !access.LocalDemo;
 
-    public async Task<InvestigationResult> SearchAsync(string term, EmailSearchField field, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
+    public Task<InvestigationResult> SearchAsync(string term, EmailSearchField field, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
+        => SearchCoreAsync(term, field, start, end, cancellationToken, false);
+
+    public Task<InvestigationResult> SearchPhishingAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
+        => SearchCoreAsync("Phishing reports and detections", EmailSearchField.Subject, start, end, cancellationToken, true);
+
+    private async Task<InvestigationResult> SearchCoreAsync(string term, EmailSearchField field, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken, bool phishing)
     {
         var events = new List<SecurityEvent>();
         var warnings = new List<string>();
@@ -38,13 +44,15 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
                 EmailSearchField.NetworkMessageId => $"NetworkMessageId =~ {literal}",
                 EmailSearchField.InternetMessageId => $"InternetMessageId == {literal}",
                 EmailSearchField.Subject => $"Subject contains {literal}",
+                EmailSearchField.SenderDisplayName => $"SenderDisplayName contains {literal}",
                 EmailSearchField.Sender => sender,
                 EmailSearchField.Recipient => $"RecipientEmailAddress =~ {literal}",
                 _ => $"({sender}) or RecipientEmailAddress =~ {literal}" };
+            if (phishing) filter = "ThreatTypes has \"Phish\"";
             var from = start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
             var to = end.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
             var query = $"EmailEvents | where Timestamp between (datetime({from}) .. datetime({to})) | where {filter} " +
-                "| project Timestamp, NetworkMessageId, InternetMessageId, Subject, SenderFromAddress, SenderMailFromAddress, RecipientEmailAddress, " +
+                "| project Timestamp, NetworkMessageId, InternetMessageId, Subject, SenderFromAddress, SenderDisplayName, SenderMailFromAddress, RecipientEmailAddress, " +
                 "DeliveryAction, DeliveryLocation, AuthenticationDetails, SenderIPv4, SenderIPv6, ThreatTypes " +
                 $"| order by Timestamp desc | take {RecordLimit + 1}";
             using var graph = clients.CreateClient("GraphSafeLinks");
@@ -72,7 +80,7 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time) || time < start || time > end)
                 { omitted = true; continue; }
                 var item = EmailEvent(row, time);
-                if (!InvestigationSearch.Matches(item, term, InvestigationKind.Email, field)) { omitted = true; continue; }
+                if (phishing ? PhishingEvidence.Read(item) is null : !InvestigationSearch.Matches(item, term, InvestigationKind.Email, field)) { omitted = true; continue; }
                 events.Add(item);
             }
             if (omitted) warnings.Add("Microsoft Defender returned unrelated or out-of-window email records; those rows were omitted.");
@@ -104,7 +112,7 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
     {
         string? Text(string field) => EventNormalizer.First(row, [field]);
         var facts = new List<EvidenceFact>();
-        foreach (var (field, label) in new[] { ("Subject", "Subject"), ("SenderFromAddress", "From address"), ("SenderMailFromAddress", "Envelope sender"),
+        foreach (var (field, label) in new[] { ("Subject", "Subject"), ("SenderFromAddress", "From address"), ("SenderDisplayName", "Sender display name"), ("SenderMailFromAddress", "Envelope sender"),
             ("RecipientEmailAddress", "Recipient"), ("DeliveryAction", "Delivery action"), ("DeliveryLocation", "Delivery location"),
             ("NetworkMessageId", "Network message ID"), ("InternetMessageId", "Internet message ID"), ("ThreatTypes", "Reported threats"),
             ("SenderIPv4", "Sending mail server IPv4"), ("SenderIPv6", "Sending mail server IPv6") })
@@ -120,17 +128,33 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
         return item;
     }
 
+    public async Task<EmailSummary> EnrichLinksAsync(EmailMessage message, InvestigationResult investigation, EmailSummary summary, CancellationToken cancellationToken)
+    {
+        if (!investigation.Events.Any(item => message.EventIds.Contains(item.Id) &&
+            (EmailMessages.AdluminIntegration(item) == "office365_events" || item.Source == "microsoft_graph_email")))
+            return summary;
+        var graph = await LoadAsync(message, investigation, cancellationToken);
+        return summary with {
+            Links = summary.Links.Concat(graph.Links).Distinct().OrderBy(link => link.Url, StringComparer.Ordinal).ThenBy(link => link.Source).ToArray(),
+            Clicks = summary.Clicks.Concat(graph.Clicks)
+                .DistinctBy(click => (click.Account?.ToLowerInvariant(), click.Url, click.Action, click.Timestamp, click.Source))
+                .OrderByDescending(click => click.Timestamp).ToArray(),
+            Warnings = summary.Warnings.Concat(graph.Warnings).Distinct().ToArray()
+        };
+    }
+
     public async Task<EmailSummary> LoadAsync(EmailMessage message, InvestigationResult investigation, CancellationToken cancellationToken)
     {
         var selected = investigation.Events.Where(item => message.EventIds.Contains(item.Id)).ToArray();
         var emails = new List<JsonElement>();
         var clicks = new List<JsonElement>();
+        var urls = new List<JsonElement>();
         var warnings = new List<string>();
-        EmailSummary Result() => EmailSummaryBuilder.Build(selected, emails, clicks, warnings, DateTimeOffset.UtcNow);
+        EmailSummary Result() => EmailSummaryBuilder.Build(selected, emails, clicks, warnings, DateTimeOffset.UtcNow, urls);
         if (access.LocalDemo || investigation.IsDemo || !connection.IsConfigured)
         { warnings.Add("Microsoft Defender summary is unavailable. Showing loaded evidence only."); return Result(); }
         if (!message.HasMessageId)
-        { warnings.Add("No message ID was reported. Related recipients and clicks cannot be matched reliably."); return Result(); }
+        { warnings.Add("No message ID was reported. Related recipients and links cannot be matched reliably."); return Result(); }
         if (investigation.Start < DateTimeOffset.UtcNow.AddDays(-30) || investigation.End > DateTimeOffset.UtcNow.AddMinutes(1) ||
             investigation.End <= investigation.Start || investigation.End - investigation.Start > TimeSpan.FromDays(7))
         { warnings.Add("Microsoft Defender lookup requires a window of up to seven days within the last 30 days. Showing loaded evidence only."); return Result(); }
@@ -150,31 +174,40 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             var emailLookupComplete = true;
             async Task<List<JsonElement>> Hunt(string table, string filter, string columns)
             {
-                var query = $"{table} | where Timestamp between (datetime({start}) .. datetime({end})) | where {filter} " +
-                    $"| project {columns} | order by Timestamp desc | take {RecordLimit + 1}";
-                using var request = new HttpRequestMessage(HttpMethod.Post, "https://graph.microsoft.com/v1.0/security/runHuntingQuery") {
-                    Content = JsonContent.Create(new { Query = query, Timespan = start + "/" + end }, options: JsonSerializerOptions.Default) };
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                using var response = await graph.SendAsync(request, ct);
-                if (!response.IsSuccessStatusCode)
+                try
                 {
-                    if (table == "EmailEvents") emailLookupComplete = false;
-                    warnings.Add(table + ": " + (response.StatusCode switch {
-                        HttpStatusCode.Forbidden => "Access denied. Grant Microsoft Graph application permission ThreatHunting.Read.All with admin consent; Defender for Office 365 hunting must be available.",
-                        HttpStatusCode.Unauthorized => "Microsoft rejected the app token. Check Graph credentials and consent.",
-                        HttpStatusCode.TooManyRequests => "Microsoft is rate limiting queries. Retry later.",
-                        _ => "Could not load records. Check Defender hunting availability and retry." }));
-                    return [];
+                    var query = $"{table} | where Timestamp between (datetime({start}) .. datetime({end})) | where {filter} " +
+                        $"| project {columns} | order by Timestamp desc | take {RecordLimit + 1}";
+                    using var request = new HttpRequestMessage(HttpMethod.Post, "https://graph.microsoft.com/v1.0/security/runHuntingQuery") {
+                        Content = JsonContent.Create(new { Query = query, Timespan = start + "/" + end }, options: JsonSerializerOptions.Default) };
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    using var response = await graph.SendAsync(request, ct);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        if (table == "EmailEvents") emailLookupComplete = false;
+                        warnings.Add(table + ": " + (response.StatusCode switch {
+                            HttpStatusCode.Forbidden => "Access denied. Grant Microsoft Graph application permission ThreatHunting.Read.All with admin consent; Defender for Office 365 hunting must be available.",
+                            HttpStatusCode.Unauthorized => "Microsoft rejected the app token. Check Graph credentials and consent.",
+                            HttpStatusCode.TooManyRequests => "Microsoft is rate limiting queries. Retry later.",
+                            _ => "Could not load records. Check Defender hunting availability and retry." }));
+                        return [];
+                    }
+                    using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+                    var rows = EventNormalizer.Field(document.RootElement, "results");
+                    if (rows.ValueKind != JsonValueKind.Array) throw new JsonException();
+                    if (rows.GetArrayLength() > RecordLimit)
+                    {
+                        if (table == "EmailEvents") emailLookupComplete = false;
+                        warnings.Add(table + ": Reached the 2,000-record limit; summary is partial. Narrow the investigation window.");
+                    }
+                    return rows.EnumerateArray().Take(RecordLimit).Select(row => row.Clone()).ToList();
                 }
-                using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-                var rows = EventNormalizer.Field(document.RootElement, "results");
-                if (rows.ValueKind != JsonValueKind.Array) throw new JsonException();
-                if (rows.GetArrayLength() > RecordLimit)
-                {
-                    if (table == "EmailEvents") emailLookupComplete = false;
-                    warnings.Add(table + ": Reached the 2,000-record limit; summary is partial. Narrow the investigation window.");
-                }
-                return rows.EnumerateArray().Take(RecordLimit).Select(row => row.Clone()).ToList();
+                catch (HttpRequestException)
+                { warnings.Add(table + ": Could not reach Microsoft or the response exceeded the size limit. Other available evidence is retained."); }
+                catch (JsonException)
+                { warnings.Add(table + ": Microsoft returned unreadable results. Other available evidence is retained."); }
+                if (table == "EmailEvents") emailLookupComplete = false;
+                return [];
             }
             bool InWindow(JsonElement row) => row.ValueKind == JsonValueKind.Object &&
                 DateTimeOffset.TryParse(EventNormalizer.First(row, ["Timestamp"]), CultureInfo.InvariantCulture,
@@ -188,7 +221,7 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             var internetIds = message.InternetIds.ToHashSet(StringComparer.Ordinal);
             var emailFilter = networks.Count > 0 ? $"NetworkMessageId in~ ({Values(networks)})" : $"InternetMessageId in ({Values(internetIds)})";
             var emailRows = await Hunt("EmailEvents", emailFilter,
-                "Timestamp, NetworkMessageId, InternetMessageId, RecipientEmailAddress, SenderFromAddress, SenderMailFromAddress, Subject, DeliveryAction, DeliveryLocation, AuthenticationDetails");
+                "Timestamp, NetworkMessageId, InternetMessageId, RecipientEmailAddress, SenderFromAddress, SenderDisplayName, SenderMailFromAddress, Subject, DeliveryAction, DeliveryLocation, AuthenticationDetails");
             var verifiedEmails = emailRows.Where(row => InWindow(row) && (networks.Count > 0 ? networks.Contains(Network(row) ?? "") :
                 internetIds.Contains(EventNormalizer.First(row, ["InternetMessageId"]) ?? ""))).ToArray();
             if (verifiedEmails.Length != emailRows.Count)
@@ -196,14 +229,18 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             if (networks.Count == 0)
             {
                 if (!emailLookupComplete)
-                { warnings.Add("Incomplete email results cannot establish a unique network message ID. No Defender recipients or clicks were combined."); return Result(); }
+                { warnings.Add("Incomplete email results cannot establish a unique network message ID. No Defender recipients or links were combined."); return Result(); }
                 networks.UnionWith(verifiedEmails.Select(Network).OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id)));
                 if (networks.Count > 1)
-                { warnings.Add("The internet message ID matched multiple network messages. No Defender recipients or clicks were combined; select a message with a network message ID."); return Result(); }
+                { warnings.Add("The internet message ID matched multiple network messages. No Defender recipients or links were combined; select a message with a network message ID."); return Result(); }
             }
             emails.AddRange(verifiedEmails);
             if (networks.Count == 0)
-            { warnings.Add("No network message ID could be resolved. Defender click history could not be queried."); return Result(); }
+            { warnings.Add("No network message ID could be resolved. Defender reported links and click history could not be queried."); return Result(); }
+            var urlRows = await Hunt("EmailUrlInfo", $"NetworkMessageId in~ ({Values(networks)})",
+                "Timestamp, NetworkMessageId, Url, UrlLocation");
+            urls.AddRange(urlRows.Where(row => InWindow(row) && networks.Contains(Network(row) ?? "")));
+            if (urls.Count != urlRows.Count) warnings.Add("Unrelated or out-of-window reported link records were omitted.");
             var clickRows = await Hunt("UrlClickEvents", $"Workload =~ \"Email\" and NetworkMessageId in~ ({Values(networks)})",
                 "Timestamp, NetworkMessageId, AccountUpn, Url, ActionType, Workload, IsClickedThrough, ReportId");
             clicks.AddRange(clickRows.Where(row => InWindow(row) && networks.Contains(Network(row) ?? "") &&

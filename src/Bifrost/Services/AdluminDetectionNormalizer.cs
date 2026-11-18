@@ -93,7 +93,7 @@ public static partial class AdluminDetectionNormalizer
                     Text(entry, "remediationStatus") is { } remediation ? "Remediation: " + remediation : null }.OfType<string>()));
                 Fact($"Evidence {index}: user agent", Text(entry, "userAgent"));
                 foreach (var (key, labelText) in new[] { ("url", "URL"), ("subject", "Email subject"), ("p2Sender.emailAddress", "From address"),
-                    ("p1Sender.emailAddress", "Envelope sender"), ("recipientEmailAddress", "Recipient"), ("senderIp", "Last mail relay IP"),
+                    ("p1Sender.emailAddress", "Envelope sender"), ("p2Sender.displayName", "Sender display name"), ("recipientEmailAddress", "Recipient"), ("senderIp", "Last mail relay IP"),
                     ("networkMessageId", "Network message ID"), ("internetMessageId", "Internet message ID"), ("deliveryAction", "Email delivery action"),
                     ("deliveryLocation", "Email delivery location"), ("emailCount", "Cluster email count"), ("clusterBy", "Cluster grouping"),
                     ("clusterByValue", "Cluster value"), ("fileDetails.fileName", "File name"), ("fileDetails.sha256", "SHA256"), ("processCommandLine", "Command line") })
@@ -105,9 +105,11 @@ public static partial class AdluminDetectionNormalizer
             {
                 var mail = messages[0];
                 item = item with { RelatedEmail = JsonSerializer.SerializeToElement(new { Subject = Text(mail, "subject"), P2Sender = Text(mail, "p2Sender.emailAddress"),
-                    P1Sender = Text(mail, "p1Sender.emailAddress"), Recipients = new[] { Text(mail, "recipientEmailAddress") }.OfType<string>().ToArray(),
+                    P1Sender = Text(mail, "p1Sender.emailAddress"), SenderDisplayName = Text(mail, "p2Sender.displayName"),
+                    SenderFromName = Text(mail, "p1Sender.displayName"), Recipients = new[] { Text(mail, "recipientEmailAddress") }.OfType<string>().ToArray(),
                     NetworkMessageId = Text(mail, "networkMessageId"), InternetMessageId = Text(mail, "internetMessageId"),
-                    DeliveryAction = Text(mail, "deliveryAction"), OriginalDeliveryLocation = Text(mail, "deliveryLocation") }),
+                    DeliveryAction = Text(mail, "deliveryAction"), OriginalDeliveryLocation = Text(mail, "deliveryLocation"),
+                    Urls = Array(EventNormalizer.Field(mail, "urls")).Where(value => value.ValueKind == JsonValueKind.String).Select(value => value.GetString()).ToArray() }),
                     Summary = item.Summary + ". " + string.Join(". ", new[] { Text(mail, "subject") is { } subject ? "Email: " + Short(subject, 140) : null,
                         Text(mail, "p2Sender.emailAddress") is { } sender ? "From: " + sender : null,
                         Text(mail, "deliveryAction") is { } delivery ? "Mail delivery: " + delivery : null }.OfType<string>()) };

@@ -2,12 +2,35 @@
     "use strict";
     const button = document.getElementById("investigate-selected-file");
     const form = document.getElementById("file-investigation-form");
+    const targets = JSON.parse(document.getElementById("file-investigation-targets")?.textContent || "{}");
+    function documentLinks(event) {
+        const panel = document.getElementById("detail-document-links"), list = document.getElementById("document-link-list");
+        if (!panel || !list) return;
+        list.replaceChildren();
+        const seen = new Set();
+        for (const file of Object.hasOwn(targets, event.id) ? targets[event.id] : []) {
+            if (!file.documentUrl || seen.has(file.documentUrl)) continue;
+            let url;
+            try { url = new URL(file.documentUrl); } catch { continue; }
+            const allowed = file.provider === "Google Drive" ? ["docs.google.com", "drive.google.com"].includes(url.hostname) :
+                file.provider === "Microsoft 365" && (url.hostname.endsWith(".sharepoint.com") || url.hostname === "onedrive.live.com");
+            if (!allowed || url.protocol !== "https:" || url.username || url.password || url.port) continue;
+            seen.add(file.documentUrl);
+            const item = document.createElement("li"), link = document.createElement("a");
+            const title = document.createElement("strong"), destination = document.createElement("span");
+            title.textContent = "Open document: " + file.name; destination.textContent = url.href;
+            link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer"; link.className = "file-document-link";
+            link.append(title, destination); item.append(link); list.append(item);
+        }
+        panel.hidden = !list.children.length;
+    }
+    window.BifrostFileInvestigation = { select: documentLinks };
     if (button && form) {
-        const targets = JSON.parse(document.getElementById("file-investigation-targets").textContent);
         const eventField = document.getElementById("file-investigation-event"), key = document.getElementById("file-investigation-key");
         const dialog = document.getElementById("file-investigation-dialog"), choice = document.getElementById("file-investigation-choice");
         let choices = [], busy = false;
         window.BifrostFileInvestigation = { select(event) {
+            documentLinks(event);
             choices = Object.hasOwn(targets, event.id) ? targets[event.id] : [];
             eventField.value = choices.length ? event.id : ""; key.value = choices.length === 1 ? choices[0].key : "";
             button.hidden = !choices.length;

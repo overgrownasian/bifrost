@@ -3,42 +3,79 @@
 **Bridged Identity Framework for Rapid Operational Security**
 
 A security investigation workbench with read-only source connections, built with ASP.NET Core Razor Pages,
-C#, CSS and plain JavaScript. The sidebar provides User, Device, IP, Email and
-File Investigation, plus Evidence locker and Connections. Every investigation uses the shared
+C#, CSS and plain JavaScript. The sidebar provides Phishing, User, Device, IP, URL, Email and
+File Investigation, plus Evidence locker and Connections. Entity investigations use the shared
 timeline, raw evidence inspector, local times and network filters.
+
+**Phishing Investigation** replaces the shared-document guide in the sidebar. Search a time
+window for Microsoft and Google user reports, provider detections, and related submission
+reviews. Filter by provider and record type, expand original evidence, and investigate
+an email with the same time window. Microsoft reports and Google evidence come from
+Adlumin; Defender phishing verdicts also use Microsoft Graph. See the
+[phishing sources and limits](docs/phishing-investigation.md). The former
+[shared-document guide](docs/shared-document-phishing.md) remains available at its existing URL.
+
+Panels and titled subsections have independent **Collapse / Expand** controls,
+including dynamically loaded evidence and dialog results. They start expanded;
+collapsing preserves inputs and loaded records. Invalid fields and evidence links
+reveal their section, and printing includes collapsed content. See the
+[collapse behavior and coverage](docs/collapsible-sections.md).
+
+For component versions, transitive packages, server requirements and CVE maintenance,
+see the [dependency inventory](docs/dependency-inventory.md) and its
+[complete NuGet package list](docs/dependency-inventory.csv).
 
 | Investigation | Search |
 | --- | --- |
-| User | Username or email text in ingested records; includes Recent sign-ins and All Safe Links clicks from Microsoft Graph. |
+| User | Username or email text in ingested records, with user behavior filters and a connected evidence timeline. |
 | Device | Reported hostname, including a short name matching a fully qualified hostname. |
 | IP | One IPv4 or IPv6 address, matched exactly across source, destination and endpoint evidence. |
+| URL | Case-insensitive text contained in a web request or clicked URL, with associated users and recorded outcomes. |
 | Email | Find messages by sender address, recipient address or a phrase in the subject, then select a message to investigate. |
 | File | Exact filename, full path, file ID, or reported MD5/SHA-1/SHA-256 hash. |
 
 Routes are `/investigate/user`, `/investigate/device`, `/investigate/ip`,
-`/investigate/email` and `/investigate/file`; `/` remains the user view. All require
+`/investigate/url`, `/investigate/email` and `/investigate/file`; `/` remains the user view. All require
 the existing investigator role and antiforgery protection. Mobile navigation
 expands under **Investigations and connections**.
 
-Email Investigation starts with a message list: choose **Sender**, **Recipient**
-or **Subject contains**, enter an address or subject phrase and choose **Find emails**.
-Addresses match exactly, ignoring case; subjects match a phrase, ignoring case.
-With Microsoft Graph connected, the initial search queries both Adlumin and
-Microsoft Defender `EmailEvents`, so normal delivered messages can appear even
-when they are absent from Adlumin's collected audit records. The list shows the
-sources searched; unavailable or incomplete Defender coverage produces a warning.
-Both sources use the same search field and exact time window, run concurrently,
-and preserve separate evidence records grouped by message ID.
-Each row shows the subject, sender, observed recipients, latest evidence time and
-record count. Select a subject to open its timeline and inspector; **Back to emails**
+Email Investigation starts with a message list: choose **Sender email address**,
+**Sender display name contains**, **Recipient** or **Subject contains**, enter the
+known value and choose **Find emails**. Addresses match exactly, ignoring case;
+subjects and reported sender names match a literal substring, ignoring case.
+Names come from explicit sender-name fields or structured/parsed From headers,
+never from an actor or recipient name. Missing names cannot match; sender-address,
+recipient or subject searches can find records that omit display names. A single
+email nested in an Adlumin-ingested Defender alert or incident retains its reported
+sender display names and message URLs. Multiple nested messages remain separate from
+single-message matching to avoid mixing identities. Email searches combine direct
+Microsoft Defender `EmailEvents` through Graph with the Microsoft 365 and Google
+Workspace integrations ingested into Adlumin. Both lookups use the same search value
+and time window, run independently, and retain the other provider's evidence on failure.
+Graph uses literal field filters, verifies returned rows locally, and caps results at
+2,000 records within the last 30 days; coverage limits remain explicit.
+Adlumin requests first search a safe token from the reported email value on configured
+`endpoint_data`/`complete_endpoint_data` feeds. Integration identity and the full
+search value are verified locally; unrelated providers are excluded even when the
+shared endpoint returns them. Name/subject contains searches then check bounded
+`office365_events` and `google_workspace` pages for partial-word matches missed by
+Adlumin's token search. Targeted matches are retained if these broader scans hit a
+limit. The Adlumin portion excludes firewall, detections and other endpoint feeds.
+There is no unfiltered fallback. Coverage warnings remain explicit. Records for the
+same message are grouped across Graph and Adlumin without dropping source evidence;
+selected Microsoft messages can then retrieve link evidence through Graph.
+Each row shows the subject, sender address, reported display names, observed recipients, latest evidence time and
+record count. Lists show 50 emails per page, with page controls and the full count
+above and below the results. Select a subject to open its timeline and inspector; **Back to emails**
 restores the cached list and page. Network message IDs group records; an internet
 message ID joins that group only when its association is unambiguous. Matching
 subjects alone never merge messages, and records without IDs stay separate.
-The selected message opens **Connected evidence** with reported senders, recipient
-delivery status, and clicking accounts in separate columns. Expand a clicking account
-to inspect its URLs, actions and local times. Repeated addresses merge within each
+The selected message opens **Connected evidence** with **Reported Senders**, **Recipients**
+and **Links** in separate collapsible columns. Links contains **Reported Links** and
+**Clicked Links** subsections. Expand a clicked URL to inspect accounts, actions and
+local times. Repeated addresses merge within each
 role; sender headers and envelope addresses do not verify who authored a message.
-This people view replaces the email's device/IP diagram, updates with the summary,
+This view replaces the email's device/IP diagram, updates with the summary,
 and stays independent of the timeline filters below it. The summary also shows
 **SPF, DKIM and DMARC**. Loaded audit
 `AuthDetails` and Defender `AuthenticationDetails` are supported; missing checks
@@ -46,24 +83,45 @@ stay unknown and conflicting results are shown together. Recipient addresses and
 successful sends alone do not establish delivery. Click attempts include blocks
 and overrides; a blocked attempt does not establish that the destination opened.
 
-When Graph is configured, the summary automatically retrieves matching `EmailEvents`
-and `UrlClickEvents` through the existing Defender hunting connection. It uses the
-selected message ID and investigation time window, across all recipients; an
-internet-only ID must resolve to one network message before click lookup. The
-queries need **Microsoft Graph application permission `ThreatHunting.Read.All`**,
-admin consent and Defender for Office 365 hunting availability—the same permission
-as All Safe Links clicks. No mailbox bodies or `Mail.Read` permission are needed.
-See Microsoft's [EmailEvents schema](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table)
-and [click schema](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table).
+The summary automatically looks up the selected message ID in the same Adlumin
+integrations and exact investigation time window, across recipients. An ambiguous
+or incomplete internet-ID lookup does not combine additional message groups.
+Adlumin's existing time, pagination and record limits apply. The summary is cached
+privately until its parent investigation expires; **Refresh summary** repeats the
+message lookups. Without a supported message ID, only loaded evidence is summarized.
+Missing clicks mean none were observed, not that nobody clicked. The timeline
+contains the original search records; the summary can include additional ingested
+recipients and click records for the message ID.
 
-Summary lookup runs separately from the timeline, with a 120-second server budget,
-a 2,000-record cap per table and explicit partial/error notices. A window up to
-seven days within the last 30 days is supported. The summary is cached privately
-until its parent investigation expires; **Refresh summary** repeats only that lookup.
-Without Graph or a message ID, only loaded evidence is summarized. Missing clicks
-mean none were observed, not that nobody clicked. The timeline still contains the
-original search records; the summary can include additional Graph recipients/clicks.
+For selected Microsoft emails, the summary also uses the configured Microsoft Graph
+connection and `POST /v1.0/security/runHuntingQuery` to retrieve `EmailUrlInfo` reported
+URLs and `UrlClickEvents` with `Workload = Email`. Both use the exact network message ID
+and investigation window. Internet-only IDs first resolve through `EmailEvents`;
+ambiguous or incomplete mappings do not retrieve or combine links. Google-only
+messages do not initiate Graph link lookups. Link enrichment preserves the sender and
+recipient evidence loaded by the combined search and Adlumin summary. This uses the existing
+`ThreatHunting.Read.All` permission and Defender for Office 365 hunting availability.
+Each table is capped at 2,000 records within the shared 120-second deadline; missing
+permissions, partial coverage and unavailable data remain explicit.
+
+**Reported Links** lists explicit message URL fields from the loaded/related Adlumin
+email metadata and Graph `EmailUrlInfo` with source and
+reported location, deduplicating identical URLs while preserving case-sensitive
+paths. URLs are encoded plain text, never opened or fetched. Click-only URLs stay
+in **Clicked Links**; narrative text and alert-console links are not
+treated as message links. Missing URL metadata is an evidence gap, not proof of a
+link-free email. This feature does not download mailbox bodies or Google documents.
+Each reported or clicked URL has an **Investigate** button that searches the exact
+URL in Bifrost's URL Investigation using the email's original time window. It does
+not open the destination. Unsupported or oversized URLs show a disabled action
+with an explanation; the reported value remains intact.
 `MailItemsAccessed` remains excluded from Email Investigation.
+
+Sender display names appear as clickable boxes beneath **Reported Senders** in the
+selected email's connected evidence. Clicking a name asks for confirmation, then
+starts a **Sender display name contains** email investigation with that literal
+name and the original time range. Cancel keeps the current evidence open. The cards
+also work after a summary refresh; names remain reported evidence, not verified identities.
 
 File Investigation accepts an exact **filename, document ID, full path or hash**.
 Choose a document when multiple files match; identical names do not merge files.
@@ -98,7 +156,8 @@ unavailable entries show a new-search prompt. Graph sign-in and Safe Links dialo
 remain independent on-demand queries. This cache is for navigation, not archival storage.
 
 The **Evidence locker** preserves selected records in durable, private-by-default
-cases. Choose **Save to case** in an event inspector or Graph evidence view, then
+cases. Check multiple events in an investigation timeline and choose **Add to case**,
+or choose **Save to case** in an event inspector or Graph evidence view, then
 add annotations and ordered story sections linked to the chronological timeline.
 Cases can be shared with the deployment's investigators, closed/reopened, printed
 or exported as a ZIP with originals, capture context, CSV, history and SHA-256
@@ -111,6 +170,30 @@ provider records. Email searches use ingested mail metadata; file searches use
 reported file fields. Results depend on provider coverage and existing query limits.
 New investigations do not add mailbox, file-storage or endpoint-console permissions.
 Unknown or unsupported fields may remain only in raw evidence.
+
+**URL Investigation** searches iboss web requests, Microsoft Safe Links clicks and
+recognized HTTP request fields in the configured Adlumin feeds. Enter a domain,
+path, query fragment or any literal URL substring. Matching ignores case; `*` and
+other query punctuation are literal characters, not operators. Descriptions,
+filenames, mail recipients and document URLs alone do not count as browsing.
+Connected evidence shows reported users and IPs. Web activity groups records by
+user, exposes matching URLs/hosts and filters requests, clicks, allowed, blocked,
+overridden, pending and unknown outcomes. Counts are evidence records, not unique
+human visits; missing actors remain unattributed. URLs are inert text and Bifrost
+does not visit them. The inspector retains each original log, and navigation uses
+the existing investigator-scoped cache.
+In User Investigation, an iboss web event with a destination exposes **Investigate
+URL** beside **Save to case**. This opens a URL contains search across users using
+that request's URL (or reported host) and the exact original time window.
+
+Adlumin's text API does not reliably return mid-word substrings. URL investigations
+first retrieve a candidate page for iboss, Safe Links and a safe search token from
+each activity feed, then scan every configured feed's time window without a text
+prefilter and verify URL fields locally. Detection feeds use only the broader scan.
+Duplicate candidate/scan records count once. The existing 90-second, page, 5,000
+retained-record and 32 MiB limits still apply. An interrupted scan is explicitly
+partial, even when the candidate pass found matches. On busy tenants, use a short
+custom window for more complete coverage. No additional Graph permission is needed.
 
 iboss web-filter CEF records are recognized on Adlumin's general feeds as well as
 the firewall feed. `suser` supplies the reported account; an explicit `subjectId`
@@ -175,8 +258,9 @@ connectors must retain provider-specific identities, source coverage and native
 event IDs so unavailable data does not appear as a confirmed zero or count twice.
 
 Device and file queries send a plain alphanumeric prefilter token, then verify
-the complete value locally. Email searches prefilter by a sender/recipient local-part
-token and compare complete addresses. IPv6 searches scan the bounded time window
+the complete value locally. Email searches retrieve the reported value first, then
+enforce the Microsoft/Google integration restriction and compare email fields locally.
+Contains searches also run bounded integration scans for partial-word coverage. IPv6 searches scan the bounded time window
 without a text prefilter so equivalent address spellings can match; busy tenants
 may need a shorter lookback. Query operators are not sent from those search inputs.
 
@@ -393,6 +477,9 @@ Other missing fields remain “Not mapped.” Original JSON is preserved.
 
 User investigations accept matches in account/participant fields, including native
 actors, affected accounts, mailbox owners, senders, recipients and sharing targets.
+Outgoing **Send**, **SendAs** and **SendOnBehalf** audit logs only qualify when the
+sending actor (`UserId`) or explicit send-as address (`SendAsUserSmtp`) matches.
+Recipients, mailbox owners and on-behalf addresses alone cannot include these logs.
 Bare usernames match complete account names in UPN or domain-qualified forms;
 qualified searches retain their domain. Filenames, subjects, URLs and narrative
 text alone do not qualify. Adlumin's text query only supplies candidates for this
@@ -403,8 +490,8 @@ environment uses the user's .codex/scratch/bifrost-telemetry directory.
 In User Investigation, select a mail-related event and choose **Investigate email**
 beside **Save to case**. A usable network message ID (preferred) or internet message
 ID opens the selected message immediately from loaded evidence, with the same time
-window. The existing Defender summary lookup loads recipients, clicks and
-authentication by ID. **Refresh evidence** searches for additional logs using that
+window. The Adlumin summary lookup loads recipients and authentication by ID;
+Microsoft link evidence is enriched through Graph. **Refresh evidence** searches for additional logs using that
 exact ID. An internet ID associated with multiple message groups opens a chooser.
 Without a usable ID, the action offers subject/sender/recipient search. Mail-access
 records can offer their listed subjects, while MailItemsAccessed remains excluded
@@ -694,6 +781,11 @@ layout has no horizontal overflow and retains normal document scrolling.
 
 ### Direct Microsoft Graph sign-ins
 
+The User Investigation timeline no longer includes the Recent sign-ins or All
+Safe Links clicks launchers or their dialogs. The sections below describe the
+retained services and their earlier modal interface. Graph-backed email and file
+investigations remain available.
+
 The timeline's **Recent sign-ins** button queries Microsoft Graph using server-side
 credentials. By default it reuses the Entra sign-in app. To use a separate app,
 set all three `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId` and
@@ -969,6 +1061,19 @@ lookup and refresh actions. Coverage and provider failures remain explicit.
 
 ### User behavior
 
+**Sign-in logs** appears below Connected evidence and User behavior, spanning the
+workbench width and collapsed by default. Expand it for a dense, sortable table of
+date, user display name, username, application, status, sign-in error code, source
+IP, reported location, client app, operating system and browser. It uses only the
+Adlumin evidence already loaded; expanding, sorting and paging make no provider
+requests. Missing fields display `—`. Times use the browser's local timezone.
+The table includes matching authentication actors, preserves pending/blocked
+outcomes and groups exact native Microsoft sign-in IDs while retaining originals.
+Timeline filters do not hide its rows. Selecting a row clears timeline filters,
+reveals the matching timeline page and entry, and loads its original evidence in
+the inspector. The table shows up to 100 rows per page and preserves partial-data
+notices; an ambiguous bare username requires a full identity.
+
 IP addresses in the event inspector's evidence fields and network context are
 clickable. A confirmation shows the selected address; **Yes, investigate IP**
 leaves the current page and runs an IP investigation in the same tab, preserving
@@ -976,8 +1081,8 @@ the exact start and end of the loaded evidence. Cancel or Escape keeps the curre
 investigation. The normal authorization, antiforgery and IP validation still apply;
 raw JSON remains unchanged and inert.
 
-User Investigation replaces the time histogram with eight selectable counts:
-authentications, email sends, sharing actions, file deletions, downloads, uploads, edits and
+User Investigation replaces the time histogram with selectable counts:
+authentications, web browsing, email sends, sharing actions, file opens, deletions, downloads, uploads, edits and
 Microsoft Safe Links clicks.
 This first view summarizes **observed Adlumin evidence**, not complete mailbox or
 file totals. Counts follow source, network, entity and record-type filters across
@@ -992,6 +1097,22 @@ partial and unrecognized Microsoft outcomes are excluded from completed mail/fil
 actions; missing outcome fields remain recorded actions. Safe Links counts click
 audit records, including blocked and pending clicks. Google side effects marked primary_event=false are excluded.
 Sharing includes grants, invitations and link creation, not proof of recipient access.
+
+**File opens** filters to Google Drive `view` / `preview` and Microsoft OneDrive or
+SharePoint `FileAccessed` / `FileAccessedExtended` / `FilePreviewed` records for the
+searched actor. The timeline shows document names or reported IDs and distinguishes
+views, previews and continued access. Select a record for its document ID, location,
+actor and timestamp, then **Investigate file** to follow that document. Known folders,
+site pages, Google side effects and explicit unsuccessful results do not count as opens.
+Downloads, edits and sharing are separate categories. Counts are recorded activities,
+not unique documents or the number of times a person deliberately opened them.
+
+Coverage depends on the Google Workspace and Microsoft audit records ingested by
+Adlumin; an absent record does not establish that a document was never opened.
+Microsoft access and preview records can include background activity or browser
+prefetch, and repeat access can be suppressed or grouped. See the
+[Microsoft audit activity definitions](https://learn.microsoft.com/en-us/purview/audit-log-activities#file-and-page-activities)
+and [Google Drive audit events](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/drive).
 
 Counts represent audit records per category, not unique files, messages or clicks.
 Known native audit IDs count once across duplicate feeds; every original remains
@@ -1227,9 +1348,11 @@ node tests/sign-in-patterns.checks.cjs
 node tests/sign-in-loading.checks.cjs
 node tests/timeline-pagination.checks.cjs
 node tests/user-behavior.checks.cjs
+node tests/user-sign-in-logs.checks.cjs
 node tests/safe-links-modal.checks.cjs
 node tests/time-range.checks.cjs
 node tests/investigation-navigation.checks.cjs
+node tests/shared-document-phishing.checks.cjs
 node tests/ip-reputation.checks.cjs
 dotnet build Bifrost.slnx -c Release
 ~~~

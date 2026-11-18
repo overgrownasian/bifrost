@@ -9,6 +9,7 @@ namespace Bifrost.Services;
 
 public sealed class EvidenceLocker
 {
+    public const int MaxCaptureRecords = 100;
     public const int MaxRecords = 1000, MaxRecordBytes = 2 * 1024 * 1024, MaxCaseBytes = 64 * 1024 * 1024;
     private readonly string connectionString;
     private readonly TimeProvider clock;
@@ -117,7 +118,7 @@ public sealed class EvidenceLocker
     public int Capture(Investigator actor, string id, IReadOnlyList<(SavedInvestigation Capture, SecurityEvent Event)> records, string note)
     {
         note = Text(note, 8000);
-        if (records.Count is < 1 or > 20) throw new LockerException(400, "Choose between one and twenty source records.");
+        if (records.Count is < 1 or > MaxCaptureRecords) throw new LockerException(400, $"Choose between one and {MaxCaptureRecords} source records.");
         using var db = Open(); using var tx = db.BeginTransaction(); Require(db, tx, actor, id, edit: true);
         int added = 0;
         foreach (var (capture, item) in records)

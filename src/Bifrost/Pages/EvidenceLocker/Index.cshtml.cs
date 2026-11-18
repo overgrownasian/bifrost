@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bifrost.Pages.EvidenceLocker;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-[RequestSizeLimit(32768)]
+[RequestSizeLimit(131072)]
 public sealed class IndexModel(Services.EvidenceLocker locker, InvestigationCache cache) : PageModel
 {
     public IReadOnlyList<LockerCase> Cases { get; private set; } = [];
@@ -36,7 +36,8 @@ public sealed class IndexModel(Services.EvidenceLocker locker, InvestigationCach
         EvidenceReference[] references;
         try { references = JsonSerializer.Deserialize<EvidenceReference[]>(Records ?? "", new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []; }
         catch (JsonException) { throw new LockerException(400, "Choose evidence from an investigation."); }
-        if (references.Length is < 1 or > 20) throw new LockerException(400, "Select up to twenty source records.");
+        if (references.Length is < 1 or > Services.EvidenceLocker.MaxCaptureRecords)
+            throw new LockerException(400, $"Select up to {Services.EvidenceLocker.MaxCaptureRecords} source records.");
         var records = new List<(SavedInvestigation, SecurityEvent)>();
         foreach (var reference in references)
         {

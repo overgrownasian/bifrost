@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 
 namespace Bifrost.Services;
 
-public sealed class InvestigationService(AdluminService adlumin, IOptions<AdluminOptions> options, IpInfoService ipInfo, AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, GraphEmailSummaryService? email = null)
+public sealed class InvestigationService(AdluminService adlumin, IOptions<AdluminOptions> options, IpInfoService ipInfo, AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, GraphEmailSummaryService emails)
 {
     public bool IsDemo => !options.Value.HasCredentials;
 
@@ -12,18 +12,23 @@ public sealed class InvestigationService(AdluminService adlumin, IOptions<Adlumi
         System.ComponentModel.DataAnnotations.Validator.ValidateObject(query, new(query), validateAllProperties: true);
         var (start, end) = query.Window(DateTimeOffset.UtcNow);
         if (IsDemo) return networks.Assess(DemoData.Search(query.Account, start, end, query.Kind, query.EmailField));
-        var adluminTask = adlumin.SearchAsync(query.Account, start, end, cancellationToken, query.Kind, query.EmailField);
-        var emailTask = query.Kind == InvestigationKind.Email && email?.CanSearch == true
-            ? email.SearchAsync(query.Account, query.EmailField, start, end, cancellationToken) : null;
-        if (emailTask is not null) await Task.WhenAll(adluminTask, emailTask);
-        var result = await adluminTask;
-        if (emailTask is not null)
+        var adluminSearch = adlumin.SearchAsync(query.Account, start, end, cancellationToken, query.Kind, query.EmailField);
+        if (query.Kind is InvestigationKind.Email or InvestigationKind.Phishing)
         {
-            var defender = await emailTask;
-            result = result with { Events = result.Events.Concat(defender.Events).DistinctBy(item => item.Id).OrderByDescending(item => item.Timestamp).ToArray(),
-                Warnings = result.Warnings.Concat(defender.Warnings).ToArray(), RecordsScanned = result.RecordsScanned + defender.RecordsScanned,
-                SearchSources = result.SearchSources.Concat(defender.SearchSources).Distinct().ToArray() };
+            var microsoftSearch = query.Kind == InvestigationKind.Phishing
+                ? emails.SearchPhishingAsync(start, end, cancellationToken)
+                : emails.SearchAsync(query.Account, query.EmailField, start, end, cancellationToken);
+            await Task.WhenAll(adluminSearch, microsoftSearch);
+            var audit = await adluminSearch;
+            var microsoft = await microsoftSearch;
+            return networks.Assess(audit with {
+                Events = audit.Events.Concat(microsoft.Events).DistinctBy(item => item.Id).OrderByDescending(item => item.Timestamp).ToArray(),
+                Warnings = audit.Warnings.Concat(microsoft.Warnings).Distinct().ToArray(),
+                SearchSources = audit.SearchSources.Concat(microsoft.SearchSources).Distinct().ToArray(),
+                RecordsScanned = audit.RecordsScanned + microsoft.RecordsScanned
+            });
         }
+        var result = await adluminSearch;
         var investigatedIp = query.Kind == InvestigationKind.IP ? query.Account : null;
         return privateRelay.Enrich(reputation.Enrich(await ipInfo.EnrichAsync(networks.Assess(result), cancellationToken), networks.Current,
             investigatedIp), investigatedIp);

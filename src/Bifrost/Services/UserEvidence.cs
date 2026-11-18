@@ -22,11 +22,16 @@ public static class UserEvidence
 
     public static bool Matches(SecurityEvent item, string query)
     {
+        var record = item.Raw.TryGetProperty("_source", out var source) ? source : item.Raw;
+        using var embedded = EventNormalizer.ReadEmbedded(record);
+        string? SendField(params string[] paths) => EventNormalizer.First(embedded?.RootElement ?? default, paths) ?? EventNormalizer.First(record, paths);
+        var operation = SendField("Operation", "action");
+        // A send audit belongs to its actor or explicit send-as address, not its recipients or mailbox owner.
+        if (new[] { "Send", "SendAs", "SendOnBehalf" }.Contains(operation, StringComparer.OrdinalIgnoreCase))
+            return AccountMatches(SendField("UserId"), query) || AccountMatches(SendField("SendAsUserSmtp"), query);
         if (AccountMatches(item.Account, query)) return true;
         var email = EmailMessages.Read(item);
         if (email.Senders.Concat(email.Recipients).Any(account => AccountMatches(account, query))) return true;
-        var record = item.Raw.TryGetProperty("_source", out var source) ? source : item.Raw;
-        using var embedded = EventNormalizer.ReadEmbedded(record);
         if (ReadAccounts(record).Concat(embedded is null ? [] : ReadAccounts(embedded.RootElement)).Any(account => AccountMatches(account, query))) return true;
         return item.Facts.Where(fact => AccountFacts.Contains(Regex.Replace(fact.Label, @"^Event \d+: ", "")))
             .Any(fact => AccountMatches(fact.Value, query));

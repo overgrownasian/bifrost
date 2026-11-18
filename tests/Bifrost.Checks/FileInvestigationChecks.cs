@@ -17,12 +17,12 @@ internal static class FileInvestigationChecks
             ObjectId = "https://example.sharepoint.com/sites/Research/Shared Documents/" + name, UserId = "alex@example.com",
             TargetUserOrGroupName = target, Role = "Read", CreationTime = DateTimeOffset.UtcNow.AddMinutes(-10), ResultStatus = result
         }) }), "endpoint_data", new());
-    internal static SecurityEvent Google(string id = "CaseSensitiveDocument", string name = "Plan.docx", string operation = "change_user_access", string permission = "can_view") =>
+    internal static SecurityEvent Google(string id = "CaseSensitiveDocument", string name = "Plan.docx", string operation = "change_user_access", string permission = "can_view", string? type = null) =>
         EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "google_workspace", message_raw = JsonSerializer.Serialize(new {
             id = new { applicationName = "drive", time = DateTimeOffset.UtcNow.AddMinutes(-20) }, actor = new { email = "alex@example.com" },
             events = new[] { new { name = operation, parameters = new[] { new { name = "doc_id", value = id }, new { name = "doc_title", value = name },
                 new { name = "owner", value = "owner@example.com" }, new { name = "target_user", value = "reader@example.net" },
-                new { name = "new_value", value = permission }, new { name = "visibility", value = "private" } } } }
+                new { name = "new_value", value = permission }, new { name = "visibility", value = "private" }, new { name = "doc_type", value = type } } } }
         }) }), "endpoint_data", new());
     public static async Task Run(Action<bool, string> check)
     {
@@ -44,6 +44,23 @@ internal static class FileInvestigationChecks
             FileEvidence.Read(Microsoft(result: "Failed")).Single().Failed,
             "invitations, revocations and failed grants remain different observations");
         var google = Google();
+        foreach (var (type, editor) in new[] { ("document", "document"), ("spreadsheet", "spreadsheets"), ("presentation", "presentation") })
+            check(FileEvidence.DocumentUrl(FileEvidence.Read(Google(id: "AbC_0123-test", type: type)).Single().File) == "https://docs.google.com/" + editor + "/d/AbC_0123-test/edit",
+                "Google " + type + " links reconstruct the correct editor from embedded audit fields and preserve ID case");
+        check(FileEvidence.DocumentUrl(FileEvidence.Read(google).Single().File) == "https://drive.google.com/file/d/CaseSensitiveDocument/view" &&
+            FileEvidence.DocumentUrl(FileEvidence.Read(Google(type: "pdf")).Single().File) == "https://drive.google.com/file/d/CaseSensitiveDocument/view",
+            "other and unknown Google file types retain a Drive viewer link without guessing an editor");
+        check(new[] { "", "../other", "a/b", "id?redirect=evil", "id#fragment", "bad id", new string('a', 257) }.All(id =>
+            FileEvidence.DocumentUrl(FileEvidence.Read(Google(id: id, type: "document")).Single().File) is null),
+            "missing and malformed document IDs remain evidence but never become guessed or injectable links");
+        check(FileEvidence.DocumentUrl(FileEvidence.Read(shared).Single().File) == "https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx" &&
+            FileEvidence.DocumentUrl(new("Microsoft 365", "Personal", Location: "https://onedrive.live.com/?id=123")) is not null,
+            "Microsoft document links preserve complete SharePoint and OneDrive locations");
+        check(new[] { "javascript:alert(1)", "http://example.sharepoint.com/doc", "https://example.sharepoint.com.evil.test/doc", "https://user@example.sharepoint.com/doc", "https://example.sharepoint.com:444/doc", "file:///C:/secret" }
+            .All(url => FileEvidence.DocumentUrl(new("Microsoft 365", "Document", Location: url)) is null) &&
+            FileEvidence.DocumentUrl(new("Endpoint", "File", Location: "https://example.sharepoint.com/doc")) is null &&
+            FileEvidence.DocumentUrl(new("Google Drive", "File", Location: "https://docs.google.com.evil.test/doc")) is null,
+            "document actions reject non-provider hosts, unsafe schemes, credentials, ports and endpoint paths");
         check(FileEvidence.Group([google, Google(name: "Renamed plan.docx"), Google("differentDocument")]).Count == 2 &&
             FileEvidence.Read(google).Single().Owner == "owner@example.com" && FileEvidence.Read(Google(permission: "none")).Single().AccessChange == "Removed",
             "Google file identity survives renames and preserves owner and permission removal evidence");
@@ -173,6 +190,9 @@ internal static class FileInvestigationChecks
         var html = await (await web.SendAsync(get)).Content.ReadAsStringAsync();
         check(html.Contains("id=\"file-title\"") && html.Contains("id=\"file-evidence-form\"") && html.Contains("data-autoload=\"true\"") &&
             html.Contains("Current provider permissions") && !html.Contains("id=\"relationship-graph\""), "file page renders its overview and asynchronously loads broader logs instead of the generic relationship chart");
+        check(html.Contains("href=\"https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx\" target=\"_blank\" rel=\"noopener noreferrer\"") &&
+            html.Contains("id=\"detail-document-links\"") && html.Contains("id=\"file-investigation-targets\"") && html.Contains("\"documentUrl\":\"https://example.sharepoint.com/"),
+            "file overview and inspector expose safe document links even outside a user investigation");
         check((await Post(source.Id, shared.Id, key, false)).StatusCode == HttpStatusCode.BadRequest &&
             (await Post(source.Id, otherFile.Id, key)).StatusCode == HttpStatusCode.NotFound,
             "file pivots require antiforgery and a file belonging to the selected original event");

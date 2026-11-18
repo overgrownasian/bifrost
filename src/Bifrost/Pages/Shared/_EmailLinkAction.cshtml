@@ -1,0 +1,22 @@
+@model Bifrost.Models.InvestigationQuery
+@{
+    var unavailable = Model.Start is null || Model.End is null ? "The investigation time range is unavailable. Run the email search again." :
+        Bifrost.Services.InvestigationSearch.ValidationError(Model.Account, InvestigationKind.URL) is { } error ? error :
+        !Uri.TryCreate(Model.Account, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host)
+            ? "No supported web URL was reported." : null;
+}
+@if (unavailable is null)
+{
+<form method="post" asp-page="/Index" asp-route-kind="url" class="email-link-investigation">
+<input type="hidden" name="Query.Kind" value="URL" />
+<input type="hidden" name="Query.Account" value="@Model.Account" />
+<input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Start!.Value.ToString("O")" />
+<input type="hidden" name="Query.End" value="@Model.End!.Value.ToString("O")" />
+<button type="submit" class="secondary-button" aria-label="Investigate @Model.Account" title="Search this URL in Bifrost using the email investigation's time range">Investigate</button>
+</form>
+}
+else
+{
+<div class="email-link-investigation"><button type="button" class="secondary-button" disabled title="@unavailable">Investigate</button><small>@unavailable</small></div>
+}

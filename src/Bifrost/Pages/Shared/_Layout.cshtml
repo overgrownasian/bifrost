@@ -8,12 +8,16 @@
 <link rel="icon" href="~/mark.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/sign-in-modal.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/user-sign-in-logs.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/time-range.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/ip-reputation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/email-investigation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/file-investigation.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/url-investigation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/evidence-locker.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/timeline-selection.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/blocklist.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/collapsible-sections.css" asp-append-version="true" />
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to investigation</a>
@@ -23,10 +27,11 @@
 <div class="rail-divider"></div>
 <details class="workspace-navigation" open><summary>Investigations and connections</summary>
 <nav aria-label="Main navigation">
+<a asp-page="/Phishing" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "page" : null)"><span aria-hidden="true">⌁</span> Phishing Investigation</a>
 @foreach (var type in InvestigationType.All)
 {
     var active = ViewContext.RouteData.Values["page"]?.ToString() == "/Index" && Equals(ViewData["InvestigationKind"], type.Kind);
-    var glyph = type.Kind switch { InvestigationKind.User => "⌕", InvestigationKind.Device => "▣", InvestigationKind.IP => "◎", InvestigationKind.Email => "✉", _ => "▤" };
+    var glyph = type.Kind switch { InvestigationKind.User => "⌕", InvestigationKind.Device => "▣", InvestigationKind.IP => "◎", InvestigationKind.URL => "↗", InvestigationKind.Email => "✉", _ => "▤" };
 <a asp-page="/Index" asp-route-kind="@type.Slug" class="nav-link @(active ? "current" : "")" aria-current="@(active ? "page" : null)"><span aria-hidden="true">@glyph</span>@type.Label</a>
 }
 <a asp-page="/EvidenceLocker/Index" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "page" : null)"><span aria-hidden="true">▥</span> Evidence locker</a>
@@ -40,22 +45,24 @@
 <form method="post" asp-page="/Account" asp-page-handler="SignOut"><button class="quiet-button" type="submit">Sign out</button></form>
 }
 </aside>
-<main id="main" class="@ViewData["MainClass"]" tabindex="-1">@RenderBody()<footer class="workspace-footer"><span>BIFROST / Proof of concept</span><span>Evidence first. Actions later.</span></footer></main>
+<main id="main" class="@ViewData["MainClass"]" tabindex="-1">@RenderBody()<footer class="workspace-footer"><span>BIFROST / Security investigations</span><span>Evidence first. Actions later.</span></footer></main>
 </div>
 <script src="~/js/sign-in-evidence.js" asp-append-version="true" defer></script>
+<script src="~/js/collapsible-sections.js" asp-append-version="true" defer></script>
 <script src="~/js/save-evidence.js" asp-append-version="true" defer></script>
+<script src="~/js/timeline-selection.js" asp-append-version="true" defer></script>
 <script src="~/js/time-range.js" asp-append-version="true" defer></script>
-<script src="~/js/sign-in-patterns.js" asp-append-version="true" defer></script>
-<script src="~/js/sign-in-modal.js" asp-append-version="true" defer></script>
-<script src="~/js/safe-links-modal.js" asp-append-version="true" defer></script>
 <script src="~/js/user-behavior.js" asp-append-version="true" defer></script>
+<script src="~/js/user-sign-in-logs.js" asp-append-version="true" defer></script>
 <script src="~/js/ip-investigation.js" asp-append-version="true" defer></script>
 <script src="~/js/email-investigation.js" asp-append-version="true" defer></script>
 <script src="~/js/file-investigation.js" asp-append-version="true" defer></script>
+<script src="~/js/url-investigation.js" asp-append-version="true" defer></script>
 <script src="~/js/ip-reputation.js" asp-append-version="true" defer></script>
 <script src="~/js/investigation-navigation.js" asp-append-version="true" defer></script>
 <script src="~/js/site.js" asp-append-version="true" defer></script>
 <script src="~/js/email-summary.js" asp-append-version="true" defer></script>
+<script src="~/js/email-display-name.js" asp-append-version="true" defer></script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

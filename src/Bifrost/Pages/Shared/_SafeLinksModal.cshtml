@@ -2,6 +2,7 @@
 <dialog id="safe-links-modal" class="sign-in-modal" aria-labelledby="safe-links-title" aria-describedby="safe-links-intro">
 <header class="sign-in-heading"><div><h2 id="safe-links-title">All Safe Links clicks</h2><p id="safe-links-intro">Allowed, blocked and warning overrides recorded by Microsoft Defender.</p></div><button type="button" class="secondary-button" id="close-safe-links" autofocus>Close</button></header>
 <div class="sign-in-body">
+<section aria-labelledby="safe-links-search-title"><h3 id="safe-links-search-title" class="dialog-section-heading">Search click history</h3>
 <form method="post" asp-page="/SafeLinks" id="safe-links-query" class="sign-in-query">
 <div><label for="safe-links-account">Entra sign-in name (UPN)</label><input id="safe-links-account" name="Query.Account" value="@Model.GraphAccount" placeholder="name@example.com" required maxlength="254" autocomplete="off" spellcheck="false" /></div>
 <div><label for="safe-links-hours">Click time range</label><select id="safe-links-hours" data-hours="@Model.Query.Hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
@@ -10,14 +11,15 @@
 <partial name="_CustomTimeRange" model="@(new Bifrost.Models.TimeRangeFields("safe-links", Model.Result!.Start, Model.Result.End, 31))" />
 </form>
 <p id="safe-links-status" class="sign-in-status" role="status" aria-live="polite">Enter the full Entra sign-in name to load click history.</p>
-<div id="safe-links-results" hidden>
+</section>
+<section id="safe-links-results" hidden aria-labelledby="safe-links-records-title"><h3 id="safe-links-records-title" class="dialog-section-heading">Click records</h3>
 <p id="safe-links-window" class="sign-in-window"></p>
 <dl id="safe-links-counts" class="sign-in-counts" aria-label="Loaded click actions"></dl>
 <div class="sign-in-filters"><div><label for="safe-links-action">Action at click time</label><select id="safe-links-action"><option value="">All actions</option></select></div><label class="network-toggle"><input type="checkbox" role="switch" id="safe-links-outside" />Only outside our network</label></div>
 <p id="safe-links-list-count" class="sign-in-list-count" role="status"></p>
 <div class="sign-in-table-wrap"><table class="sign-in-table safe-links-table"><caption class="sr-only">Microsoft Defender click records, newest first</caption><thead><tr><th scope="col">Local time / application</th><th scope="col">Click story / evidence</th><th scope="col">Action / threat at click time</th><th scope="col">Source IP / network</th></tr></thead><tbody id="safe-links-rows"></tbody></table></div>
 <button type="button" id="safe-links-more" class="secondary-button" hidden>Show more clicks</button>
-</div>
+</section>
 <p class="sign-in-note">Actions and threat verdicts describe the time of the click, not the URL's current verdict. Coverage depends on Safe Links tracking and retention. Related blocks and overrides may share a click report ID; each returned record remains visible. These records stay in this view and are not added to Adlumin behavior totals.</p>
 <p class="sign-in-note">The network switch excludes unknown, private and special-use source IPs. <a asp-page="/Connections">Connection and permission setup</a></p>
 <p class="sign-in-note">Email context matches the message ID and recipient in available Defender email history, searching up to 30 days before this query's end. Missing email records, aliases, shared mailboxes, and clicks from Drafts or Sent items can leave sender or subject unavailable. Full URLs and subjects are in Click evidence.</p>

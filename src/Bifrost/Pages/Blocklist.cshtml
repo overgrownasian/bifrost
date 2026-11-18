@@ -25,7 +25,7 @@ else
 <p id="blocklist-note-help">For newly added addresses. Visible inside Bifrost only; never published to the feed.</p>
 <div class="blocklist-actions"><button class="primary-button" type="submit" disabled="@(Model.List is null)">Add to blocklist</button>@if (Model.BackUrl is { } back) { <a href="@back">Return to investigation</a> }</div>
 </form>
-<div class="blocklist-list-heading"><h2>Listed addresses</h2><a asp-page-handler="Download">Download .txt</a></div>
+<section aria-labelledby="blocklist-listed-title"><div class="blocklist-list-heading"><h2 id="blocklist-listed-title">Listed addresses</h2><a asp-page-handler="Download">Download .txt</a></div>
 <form method="get" class="blocklist-search"><label asp-for="Search">Find an address</label><div><input asp-for="Search" maxlength="64" type="search" placeholder="Filter this list" /><button class="secondary-button" type="submit">Filter</button></div></form>
 @if (Model.List is not null && Model.Matches.Count == 0)
 {
@@ -52,6 +52,7 @@ var ip = entry.Address;
 {
 <nav class="blocklist-pagination" aria-label="Blocklist pages">@if (Model.ListPage > 1) { <a asp-route-Search="@Model.Search" asp-route-ListPage="@(Model.ListPage - 1)">Previous</a> }<span>Page @Model.ListPage of @Model.PageCount</span>@if (Model.ListPage < Model.PageCount) { <a asp-route-Search="@Model.Search" asp-route-ListPage="@(Model.ListPage + 1)">Next</a> }</nav>
 }
+</section>
 </section>
 <aside class="panel blocklist-feed" aria-labelledby="blocklist-feed-title">
 <div class="section-heading"><h2 id="blocklist-feed-title">Palo Alto EDL</h2><span>Public feed</span></div>

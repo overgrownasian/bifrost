@@ -1,5 +1,9 @@
 @model Bifrost.Pages.IndexModel
-@{ var email = Model.SelectedMessage!; }
+@{
+    var email = Model.SelectedMessage!;
+    ViewData["EmailLinkStart"] = Model.Result!.Start;
+    ViewData["EmailLinkEnd"] = Model.Result.End;
+}
 <section class="panel email-selected" aria-labelledby="selected-email-title">
 @if (Model.Saved is { } saved)
 { <a class="text-button" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@saved.Id" asp-route-emailPage="@Model.EmailPage">Back to emails</a> }
@@ -15,8 +19,8 @@ else
 </form>
 }
 else
-{ <p class="email-scope">Showing loaded evidence only. @(!email.HasMessageId ? "No message ID is available for a related-message lookup." : Model.Result!.IsDemo ? "Sample summary; no live lookup." : "Microsoft Defender lookup is not available for this investigation.")</p> }
-<p class="email-scope">People and authentication cover this message within the investigation's time window. Timeline filters below do not change this summary.</p>
+{ <p class="email-scope">Showing loaded evidence only. @(!email.HasMessageId ? "No message ID is available for a related-message lookup." : Model.Result!.IsDemo ? "Sample summary; no live lookup." : "Adlumin email lookup is not available for this investigation.")</p> }
+<p class="email-scope">People, links and authentication cover this message within the investigation's time window. Timeline filters below do not change this summary.</p>
 <details class="email-identifiers"><summary>Message identifiers and search evidence (@email.EventIds.Length @(email.EventIds.Length == 1 ? "record" : "records"))</summary><dl class="email-message-facts">
 @if (email.Subjects.Length > 1) { <dt>Reported subjects</dt><dd>@string.Join("; ", email.Subjects)</dd> }
 @if (email.NetworkIds.Length > 0) { <dt>Network message ID</dt><dd>@string.Join("; ", email.NetworkIds)</dd> }
@@ -24,3 +28,15 @@ else
 </dl></details>
 @if (!email.HasMessageId) { <p class="warning-text">No message ID was reported. This record is shown separately; matching subjects do not establish the same message.</p> }
 </section>
+<dialog id="email-display-name-dialog" class="ip-investigation-dialog" aria-labelledby="email-display-name-title" aria-describedby="email-display-name-description" data-no-collapse>
+<h2 id="email-display-name-title">Investigate this display name?</h2>
+<p id="email-display-name-value" class="ip-investigation-address"></p>
+<p id="email-display-name-description" class="email-scope">Start an email investigation for sender names containing this text within the current investigation's time range?</p>
+<form method="post" asp-page="/Index" asp-route-kind="email" id="email-display-name-form">
+<input type="hidden" name="Query.Kind" value="Email" /><input type="hidden" name="Query.EmailField" value="SenderDisplayName" />
+<input type="hidden" name="Query.Account" id="email-display-name-account" />
+<input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Result!.Start.ToString("O")" /><input type="hidden" name="Query.End" value="@Model.Result.End.ToString("O")" />
+<div class="ip-investigation-actions"><button type="button" class="secondary-button" id="cancel-display-name-investigation" autofocus>Cancel</button><button type="submit" class="primary-button" id="confirm-display-name-investigation">Investigate</button></div>
+</form>
+</dialog>

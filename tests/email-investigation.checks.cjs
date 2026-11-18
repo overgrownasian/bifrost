@@ -16,6 +16,7 @@ const elements = new Map(), get = id => { if (!elements.has(id)) elements.set(id
 get('email-investigation-targets').textContent = JSON.stringify({
     mail: { targets: [{ field: 'Subject', value: 'Budget <review> & plans' }, { field: 'Sender', value: 'sender+tag@example.com' }, { field: 'Recipient', value: 'alex@example.com' }] },
     other: { targets: [{ field: 'Recipient', value: 'casey@example.com' }] },
+    named: { targets: [{ field: 'SenderDisplayName', value: 'Casey <Sender>' }] },
     exact: { targets: [], direct: true }
 });
 const classes = new Set();
@@ -24,6 +25,10 @@ const context = { window: { addEventListener: (name, fn) => pageHandlers[name] =
     Option: function(text, value) { this.text = text; this.value = value; } };
 vm.runInNewContext(fs.readFileSync('src/Bifrost/wwwroot/js/email-investigation.js', 'utf8'), context);
 const select = context.window.BifrostEmailInvestigation.select;
+select({ id: 'named' });
+assert.equal(get('email-investigation-target').options[0].text, 'Sender display name: Casey <Sender>');
+assert.equal(get('email-investigation-field').value, 'SenderDisplayName');
+assert.equal(get('email-investigation-account').value, 'Casey <Sender>');
 select({ id: 'mail' });
 assert.equal(get('investigate-selected-email').hidden, false);
 get('investigate-selected-email').emit('click');

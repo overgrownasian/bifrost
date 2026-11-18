@@ -17,6 +17,22 @@ public static class FileEvidence
         Guid.TryParse(value, out var guid) ? guid == Guid.Empty ? null : guid.ToString("D") : value;
     public static string? WebUrl(string? value) => value is { Length: <= 1024 } && Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.UserInfo.Length == 0 && uri.IsDefaultPort && !value.Any(char.IsControl) ? uri.AbsoluteUri : null;
+    public static string? DocumentUrl(FileIdentity file)
+    {
+        if (WebUrl(file.Location) is not { } location) return null;
+        var host = new Uri(location).Host;
+        return file.Provider switch {
+            "Google Drive" when host is "docs.google.com" or "drive.google.com" => location,
+            "Microsoft 365" when host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase) || host is "onedrive.live.com" => location,
+            _ => null
+        };
+    }
+    private static string? GoogleDocumentUrl(string? id, string? type)
+    {
+        if (id is not { Length: > 0 and <= 256 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
+        var editor = type switch { "document" => "document", "spreadsheet" => "spreadsheets", "presentation" => "presentation", _ => null };
+        return editor is null ? "https://drive.google.com/file/d/" + id + "/view" : "https://docs.google.com/" + editor + "/d/" + id + "/edit";
+    }
     private static string? Path(string? value) => WebUrl(value) is { } url ? new Uri(url).GetLeftPart(UriPartial.Path) : value?.Replace('\\', '/');
     private static string Leaf(string value) => Uri.UnescapeDataString((Path(value) ?? value).Split('/').Last());
     private static string Scope(FileIdentity file) => file.Provider == "Microsoft 365" && WebUrl(file.SiteUrl ?? file.Location) is { } url
@@ -89,7 +105,7 @@ public static class FileEvidence
                 var change = operation.StartsWith("change_user_access", StringComparison.Ordinal) ? permission == "none" ? "Removed" : "Changed" :
                     operation == "change_document_visibility" ? "Visibility changed" : null;
                 result.Add(new(new("Google Drive", name ?? "Document " + id, id,
-                    id is null ? null : "https://drive.google.com/file/d/" + Uri.EscapeDataString(id) + "/view"),
+                    GoogleDocumentUrl(id, Param("doc_type"))),
                     item.Id, item.Timestamp, operation, Category(operation), Get("actor.email") ?? item.Account, Param("owner"),
                     Param("target_user"), permission, change, Param("visibility") ?? Param("visibility_change"),
                     operation == "create" ? item.Timestamp : null, Param("event_result") is "failure" or "failed"));
@@ -120,7 +136,7 @@ public static class FileEvidence
 
     public static string Category(string operation) => operation switch {
         "FileCreated" or "create" => "created",
-        "FileAccessed" or "FilePreviewed" or "FileDownloaded" or "FileSyncDownloadedFull" or "view" or "download" or "print" => "access",
+        "FileAccessed" or "FileAccessedExtended" or "FilePreviewed" or "FileDownloaded" or "FileSyncDownloadedFull" or "view" or "preview" or "download" or "print" => "access",
         "FileModified" or "FileModifiedExtended" or "FileUploaded" or "FileSyncUploadedFull" or "FileRenamed" or "FileMoved" or "edit" or "upload" or "rename" or "move" => "changes",
         "FileDeleted" or "FileRecycled" or "delete" or "trash" => "deleted",
         _ when operation.Contains("Sharing", StringComparison.Ordinal) || operation.Contains("Link", StringComparison.Ordinal) ||

@@ -15,6 +15,9 @@ internal static class EmailSummaryChecks
     private static object Click(string action = "ClickAllowed", string id = "message-one", string account = "alex@example.com", string workload = "Email", DateTimeOffset? time = null) => new {
         Timestamp = time ?? End.AddMinutes(-5), NetworkMessageId = id, AccountUpn = account, Workload = workload,
         ActionType = action, Url = "https://example.test/<script>unsafe</script>", ReportId = "shared-report" };
+    private static object Link(string id = "message-one", string url = "https://example.test/document", DateTimeOffset? time = null) => new {
+        Timestamp = time ?? End.AddMinutes(-15), NetworkMessageId = id, Url = url, UrlLocation = "Body" };
+    private static HttpResponseMessage Links(params object[] rows) => Json(new { results = rows });
     private static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(JsonSerializer.Serialize(value)) };
     private static HttpResponseMessage Token() => Json(new { access_token = "test-token" });
     private static GraphEmailSummaryService Service(Stub stub, bool enabled = true, bool demo = false) => new(stub,
@@ -66,27 +69,30 @@ internal static class EmailSummaryChecks
         check(people.ClickingAccounts == 1 && people.Clicks.Length == 2 && people.Clicks.All(click => click.Account!.Equals("clicker@example.com", StringComparison.OrdinalIgnoreCase)),
             "clicking accounts ignore case and surrounding whitespace while preserving distinct allowed and blocked observations");
 
-        using var good = new Stub(Token(), Json(new { results = new[] { Email(), Email(recipient: "casey@example.com") } }), Json(new { results = new[] { Click(), Click("ClickBlocked") } }));
+        using var good = new Stub(Token(), Json(new { results = new[] { Email(), Email(recipient: "casey@example.com") } }), Links(Link(), Link()), Json(new { results = new[] { Click(), Click("ClickBlocked") } }));
         var loaded = await Service(good).LoadAsync(message, result, default);
-        check(loaded.Warnings.Length == 0 && loaded.Recipients.Length == 2 && loaded.Clicks.Length == 2 && loaded.LoadedAt is not null,
-            "Graph email summary loads all message recipients, authentication checks and every click action");
-        check(good.Queries.Count == 2 && good.Queries[0].Contains("AuthenticationDetails") &&
+        check(loaded.Warnings.Length == 0 && loaded.Recipients.Length == 2 && loaded.Clicks.Length == 2 && loaded.LoadedAt is not null &&
+            loaded.Links.Single() == new EmailLinkSummary("https://example.test/document", "Microsoft Defender / Graph", "Body"),
+            "Graph email summary loads recipients, authentication, deduplicated reported links with provenance and every click action");
+        check(good.Queries.Count == 3 && good.Queries[0].Contains("AuthenticationDetails") && good.Queries[1].StartsWith("EmailUrlInfo |") &&
             good.Queries.All(query => query.Contains("NetworkMessageId in~ (\"message-one\")") && query.Contains("take 2001") && query.Contains(End.UtcDateTime.ToString("O"))) &&
-            !good.Queries[0].Contains("RecipientEmailAddress =~") && !good.Queries[1].Contains("AccountUpn =~"),
+            !good.Queries[0].Contains("RecipientEmailAddress =~") && !good.Queries[2].Contains("AccountUpn =~"),
             "message hunting queries use exact message IDs and original bounds without narrowing recipients to the searched address");
-        using var untrusted = new Stub(Token(), Json(new { results = new[] { Email("unrelated") } }), Json(new { results = new[] { Click(id: "unrelated"), Click(workload: "Teams"), Click(time: End.AddDays(-2)), Click() } }));
+        using var untrusted = new Stub(Token(), Json(new { results = new[] { Email("unrelated") } }),
+            Links(Link("unrelated"), Link(time: End.AddDays(-2)), Link(url: "javascript:alert(1)"), Link()),
+            Json(new { results = new[] { Click(id: "unrelated"), Click(workload: "Teams"), Click(time: End.AddDays(-2)), Click() } }));
         var filtered = await Service(untrusted).LoadAsync(message, result, default);
-        check(filtered.Clicks.Length == 1 && filtered.Warnings.Length == 2 && filtered.Recipients.All(recipient => recipient.Delivery.SequenceEqual(["Blocked"])),
-            "returned email and click rows are checked locally against message, workload and time bounds");
+        check(filtered.Clicks.Length == 1 && filtered.Links.Single().Url == "https://example.test/document" && filtered.Warnings.Length == 3 && filtered.Recipients.All(recipient => recipient.Delivery.SequenceEqual(["Blocked"])),
+            "returned email, reported URL and click rows are checked locally against message, workload, URL scheme and time bounds");
         var internetMail = Event(new { InternetMessageId = "<one@example.net>", Subject = "Invoice" });
         var internet = EmailMessages.Group([internetMail]).Single();
-        using var resolve = new Stub(Token(), Json(new { results = new[] { Email() } }), Json(new { results = new[] { Click() } }));
+        using var resolve = new Stub(Token(), Json(new { results = new[] { Email() } }), Links(Link()), Json(new { results = new[] { Click() } }));
         check((await Service(resolve).LoadAsync(internet, result with { Events = [internetMail] }, default)).Clicks.Length == 1 &&
             resolve.Queries[0].Contains("InternetMessageId in (" + JsonSerializer.Serialize("<one@example.net>") + ")"), "internet-only messages resolve a unique network ID before retrieving clicks");
         using var ambiguous = new Stub(Token(), Json(new { results = new[] { Email(), Email("message-two") } }));
         var ambiguity = await Service(ambiguous).LoadAsync(internet, result with { Events = [internetMail] }, default);
-        check(ambiguity.Clicks.Length == 0 && ambiguity.Recipients.Length == 0 && ambiguity.Warnings.Single().Contains("multiple network messages") && ambiguous.Queries.Count == 1,
-            "ambiguous internet message IDs never merge recipients or query unrelated click histories");
+        check(ambiguity.Clicks.Length == 0 && ambiguity.Links.Length == 0 && ambiguity.Recipients.Length == 0 && ambiguity.Warnings.Single().Contains("multiple network messages") && ambiguous.Queries.Count == 1,
+            "ambiguous internet message IDs never merge recipients or query unrelated reported links and clicks");
         using var incompleteMapping = new Stub(Token(), Json(new { results = Enumerable.Range(0, 2001).Select(index => Email(recipient: index + "@example.com")) }));
         var unresolved = await Service(incompleteMapping).LoadAsync(internet, result with { Events = [internetMail] }, default);
         check(unresolved.Recipients.Length == 0 && unresolved.Clicks.Length == 0 && unresolved.Warnings.Any(warning => warning.Contains("cannot establish")) && incompleteMapping.Queries.Count == 1,
@@ -99,23 +105,50 @@ internal static class EmailSummaryChecks
             "missing IDs, disconnected Graph and local demo never make external summary queries");
         check((await Service(noId).LoadAsync(message, result with { Start = End.AddDays(-40) }, default)).Warnings.Single().Contains("30 days") && noId.Calls == 0,
             "unsupported hunting windows remain explicit without issuing impossible requests");
-        using var denied = new Stub(Token(), Json(new { secret = "do-not-expose" }, HttpStatusCode.Forbidden), Json(new { results = new[] { Click() } }));
+        using var denied = new Stub(Token(), Json(new { secret = "do-not-expose" }, HttpStatusCode.Forbidden), Links(Link()), Json(new { results = new[] { Click() } }));
         var deniedResult = await Service(denied).LoadAsync(message, result, default);
         check(deniedResult.Clicks.Length == 1 && deniedResult.Warnings.Single().Contains("ThreatHunting.Read.All") && !deniedResult.Warnings[0].Contains("do-not-expose"),
             "email access errors preserve independent click evidence and provide actionable permission guidance without leaking responses");
-        using var slow = new Stub(Token(), Json(new { results = new[] { Email() } })) { TimeoutAt = 3 };
+        using var slow = new Stub(Token(), Json(new { results = new[] { Email() } }), Links(Link())) { TimeoutAt = 4 };
         var timedOut = await Service(slow).LoadAsync(message, result, default);
-        check(timedOut.Recipients[0].Delivery.Contains("Delivered") && timedOut.Warnings.Single().Contains("timed out"),
-            "click lookup timeout preserves already returned recipient evidence with an explicit partial warning");
-        using var capped = new Stub(Token(), Json(new { results = new[] { Email() } }), Json(new { results = Enumerable.Range(0, 2001).Select(index => Click(account: index + "@example.com")) }));
+        check(timedOut.Recipients[0].Delivery.Contains("Delivered") && timedOut.Links.Length == 1 && timedOut.Warnings.Single().Contains("timed out"),
+            "click lookup timeout preserves already returned recipients and reported links with an explicit partial warning");
+        using var capped = new Stub(Token(), Json(new { results = new[] { Email() } }), Links(), Json(new { results = Enumerable.Range(0, 2001).Select(index => Click(account: index + "@example.com")) }));
         var partial = await Service(capped).LoadAsync(message, result, default);
         check(partial.Clicks.Length == 2000 && partial.Warnings.Single().Contains("partial"), "oversized click responses produce a bounded partial summary");
-        using var malformed = new Stub(Token(), Json(new { results = "bad" }));
+        using var malformed = new Stub(Token(), Json(new { results = "bad" }), Links(), Links());
         check((await Service(malformed).LoadAsync(message, result, default)).Warnings.Single().Contains("unreadable"), "malformed summary responses do not masquerade as no clicks");
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         using var canceled = new Stub { TimeoutAt = 1 };
         try { await Service(canceled).LoadAsync(message, result, cancellation.Token); throw new Exception("Expected cancellation"); }
         catch (OperationCanceledException) { check(true, "navigating away can cancel a pending summary query"); }
+
+        foreach (var brokenLinks in new[] { Json(new { secret = "do-not-expose" }, HttpStatusCode.Forbidden), Json(new { results = "bad" }) })
+        {
+            using var failure = new Stub(Token(), Json(new { results = new[] { Email() } }), brokenLinks, Json(new { results = new[] { Click() } }));
+            var failedLinks = await Service(failure).LoadAsync(message, result, default);
+            check(failedLinks.Links.Length == 0 && failedLinks.Clicks.Length == 1 && failedLinks.Warnings.Single().StartsWith("EmailUrlInfo:") &&
+                !failedLinks.Warnings[0].Contains("do-not-expose"), "failed reported-link lookup retains independent clicks and reports the affected table safely");
+        }
+        using var linkCap = new Stub(Token(), Json(new { results = new[] { Email() } }),
+            Links(Enumerable.Range(0, 2001).Select(index => Link(url: "https://example.test/" + index)).ToArray()), Links());
+        var limitedLinks = await Service(linkCap).LoadAsync(message, result, default);
+        check(limitedLinks.Links.Length == 2000 && limitedLinks.Warnings.Single().StartsWith("EmailUrlInfo:"),
+            "reported links respect the record cap with an explicit partial coverage warning");
+
+        var microsoft = Event(new { event_type = "office365_events", NetworkMessageId = "message-one", Subject = "Invoice",
+            SenderFromAddress = "audit-sender@example.com", Recipients = new[] { "audit-recipient@example.com" }, Urls = new[] { "https://audit.example.test/" } });
+        var original = EmailSummaryBuilder.Build([microsoft], warnings: ["Adlumin coverage warning"], loadedAt: End);
+        using var enrich = new Stub(Token(), Json(new { results = new[] { Email() } }), Links(Link()), Json(new { results = new[] { Click() } }));
+        var enriched = await Service(enrich).EnrichLinksAsync(EmailMessages.Group([microsoft]).Single(), result with { Events = [microsoft] }, original, default);
+        check(enriched.Links.Length == 2 && enriched.Clicks.Length == 1 && enriched.Senders.SequenceEqual(original.Senders) &&
+            enriched.Recipients.SequenceEqual(original.Recipients) && enriched.Warnings.SequenceEqual(original.Warnings),
+            "Graph adds reported and clicked links to the selected Microsoft message without replacing Adlumin people or warnings");
+        var google = Event(new { event_type = "google_workspace", NetworkMessageId = "message-one", Subject = "Google-only" });
+        using var noGoogleGraph = new Stub();
+        var googleSummary = EmailSummaryBuilder.Build([google]);
+        check(ReferenceEquals(await Service(noGoogleGraph).EnrichLinksAsync(EmailMessages.Group([google]).Single(), result with { Events = [google] }, googleSummary, default), googleSummary) &&
+            noGoogleGraph.Calls == 0, "Google-only selected messages never initiate Microsoft Graph enrichment");
 
         using var cache = new InvestigationCache(TimeProvider.System);
         ClaimsPrincipal Owner(string id) => new(new ClaimsIdentity([new Claim("oid", id), new Claim("tid", "tenant")], "test"));
@@ -128,6 +161,15 @@ internal static class EmailSummaryChecks
     }
     private static async Task Search(Action<bool, string> check)
     {
+        using var phishingSearch = new Stub(Token(), Json(new { results = new[] {
+            new { Timestamp = End.AddMinutes(-5), Subject = "Review", ThreatTypes = "Phish", RecipientEmailAddress = "alex@example.com" },
+            new { Timestamp = End.AddMinutes(-5), Subject = "Phishing training", ThreatTypes = "", RecipientEmailAddress = "alex@example.com" },
+            new { Timestamp = End.AddDays(-8), Subject = "Old", ThreatTypes = "Phish", RecipientEmailAddress = "alex@example.com" }
+        } }));
+        var phishing = await Service(phishingSearch).SearchPhishingAsync(End.AddDays(-1), End, default);
+        check(phishing.Events.Count == 1 && phishingSearch.Queries.Single().Contains("where ThreatTypes has \"Phish\"") &&
+            PhishingEvidence.Read(phishing.Events.Single())?.Category == PhishingEvidence.Detections && phishing.Warnings.Single().Contains("omitted"),
+            "Graph phishing discovery filters provider verdicts and locally rejects subject-only matches and old records");
         foreach (var (field, term, clause) in new[] {
             (EmailSearchField.NetworkMessageId, "11111111-2222-3333-4444-555555555555", "NetworkMessageId =~ "),
             (EmailSearchField.InternetMessageId, "<direct@example.net>", "InternetMessageId == ")
@@ -162,6 +204,15 @@ internal static class EmailSummaryChecks
         var subject = await Service(subjectSearch).SearchAsync(phrase, EmailSearchField.Subject, End.AddDays(-1), End, default);
         check(subject.Events.Count == 1 && subjectSearch.Queries.Single().Contains("Subject contains " + JsonSerializer.Serialize(phrase)),
             "subject discovery treats punctuation and query-looking text as a quoted literal and verifies the full phrase locally");
+        var namePhrase = "Casey \"Sender\" | take 1";
+        object NamedRow(string name, string subjectText) => new { Timestamp = End.AddMinutes(-5), SenderDisplayName = name,
+            SenderFromAddress = "sender@example.net", Subject = subjectText, NetworkMessageId = "named-message" };
+        using var nameSearch = new Stub(Token(), Json(new { results = new[] { NamedRow("Dr. " + namePhrase, "Invoice"), NamedRow("Other", namePhrase) } }));
+        var byName = await Service(nameSearch).SearchAsync(namePhrase, EmailSearchField.SenderDisplayName, End.AddDays(-1), End, default);
+        check(byName.Events.Count == 1 && nameSearch.Queries.Single().Contains("SenderDisplayName contains " + JsonSerializer.Serialize(namePhrase)) &&
+            nameSearch.Queries.Single().Contains("SenderFromAddress, SenderDisplayName, SenderMailFromAddress") &&
+            byName.Events[0].Facts.Any(fact => fact.Label == "Sender display name" && fact.Value == "Dr. " + namePhrase),
+            "Defender display-name search quotes literal input, returns name evidence and locally excludes subject-only matches");
         using var bounds = new Stub(Token(), Json(new { results = new[] { EmailRow(time: End.AddDays(-2)), EmailRow() } }));
         check((await Service(bounds).SearchAsync("sender@example.net", EmailSearchField.SenderOrRecipient, End.AddDays(-1), End, default)).Events.Count == 1 &&
             bounds.Queries.Single().Contains("or RecipientEmailAddress =~"), "combined address discovery includes both roles and rejects out-of-window results");
@@ -186,13 +237,36 @@ internal static class EmailSummaryChecks
         using var discovery = new Stub(Token(), Json(new { results = new[] { EmailRow(), EmailRow(recipient: "casey@example.com") } }));
         var pipeline = new InvestigationService(new AdluminService(adluminClient, options), options, ipInfo, networks, reputation, relay, Service(discovery));
         var result = await pipeline.SearchAsync(new() { Kind = InvestigationKind.Email, EmailField = EmailSearchField.Sender, Account = "sender@example.net", Hours = 0, Start = End.AddDays(-1), End = End }, default);
-        check(result.Events.Count == 2 && result.Warnings.Count == 0 && result.SearchSources.SequenceEqual(["Adlumin", "Microsoft Defender"]) &&
-            EmailMessages.Group(result.Events).Single().Recipients.Length == 2, "initial email investigation discovers one message with all recipients even when Adlumin has no matching records");
+        check(result.Events.Count == 2 && EmailMessages.Group(result.Events).Single().Recipients.Length == 2 && result.Warnings.Count == 0 &&
+            result.SearchSources.SequenceEqual(["Adlumin: Microsoft 365 / Google Workspace", "Microsoft Defender"]) && discovery.Calls == 2,
+            "email investigation restores Microsoft Graph discovery alongside Adlumin and groups all recipient records for the same message");
+        var selected = EmailMessages.Group(result.Events).Single();
+        var summary = await new AdluminEmailSummaryService(new AdluminService(adluminClient, options), options, new(false)).LoadAsync(selected, result, default);
+        check(summary.Recipients.Length == 2 && summary.Senders.Contains("sender@example.net"),
+            "Adlumin summary refresh retains original Graph email participants when Adlumin has no related records");
+        using var linkLookup = new Stub(Token(), Json(new { results = new[] { EmailRow() } }), Links(Link("delivery-message")), Links(Click(id: "delivery-message")));
+        var withLinks = await Service(linkLookup).EnrichLinksAsync(selected, result, summary, default);
+        check(withLinks.Links.Length == 1 && withLinks.Clicks.Length == 1 && linkLookup.Queries.Count == 3,
+            "messages found only by Graph still load the new reported and clicked link evidence");
+
+        using var auditClient = new HttpClient(new EmptyAdlumin(new { event_type = "office365_events", timewritten = End.AddMinutes(-5),
+            NetworkMessageId = "delivery-message", Subject = "Port update", SenderFromAddress = "sender@example.net", RecipientEmailAddress = "audit@example.com" }))
+            { BaseAddress = new("https://api.adlumin.com/v1/") };
+        using var graphDenied = new Stub(Token(), Json(new { }, HttpStatusCode.Forbidden));
+        var fallback = new InvestigationService(new AdluminService(auditClient, options), options, ipInfo, networks, reputation, relay, Service(graphDenied));
+        var retained = await fallback.SearchAsync(new() { Kind = InvestigationKind.Email, EmailField = EmailSearchField.Sender, Account = "sender@example.net", Hours = 0, Start = End.AddDays(-1), End = End }, default);
+        check(retained.Events.Count == 1 && retained.Warnings.Single().Contains("denied") && retained.Events.Single().Source == "endpoint_data",
+            "restored email discovery retains Adlumin evidence when Graph is denied");
+        using var overlap = new Stub(Token(), Json(new { results = new[] { EmailRow() } }));
+        var both = new InvestigationService(new AdluminService(auditClient, options), options, ipInfo, networks, reputation, relay, Service(overlap));
+        var merged = await both.SearchAsync(new() { Kind = InvestigationKind.Email, EmailField = EmailSearchField.Sender, Account = "sender@example.net", Hours = 0, Start = End.AddDays(-1), End = End }, default);
+        check(merged.Events.Count == 2 && EmailMessages.Group(merged.Events).Count == 1 && EmailMessages.Group(merged.Events).Single().Recipients.Length == 2,
+            "overlapping Adlumin and Graph messages retain both originals in one message group");
     }
-    private sealed class EmptyAdlumin : HttpMessageHandler
+    private sealed class EmptyAdlumin(params object[] rows) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(Json(new { data = Array.Empty<object>(), total_records = 0 }));
+            Task.FromResult(Json(new { data = rows, total_records = rows.Length }));
     }
     public static async Task Routes(HttpClient web, InvestigationCache cache, ClaimsPrincipal owner, string cookie, string csrf, Action<bool, string> check)
     {
@@ -200,10 +274,11 @@ internal static class EmailSummaryChecks
         var result = new InvestigationResult("Route summary", End.AddDays(-1), End, false, [item], [], 1);
         var message = EmailMessages.Group([item]).Single();
         var saved = cache.Save(owner, new() { Kind = InvestigationKind.Email, Account = "Route summary", EmailField = EmailSearchField.Subject }, result)!;
-        var summary = EmailSummaryBuilder.Build([item], [JsonSerializer.SerializeToElement(Email())], [
+        var summary = EmailSummaryBuilder.Build([item], [JsonSerializer.SerializeToElement(Email()),
+            JsonSerializer.SerializeToElement(new { NetworkMessageId = "message-one", Url = "https://example.test/<script>unsafe</script>?a=1&b=2", UrlLocation = "Body" })], [
             JsonSerializer.SerializeToElement(Click(account: "<script>actor</script>")),
             JsonSerializer.SerializeToElement(Click("ClickBlocked", account: "<SCRIPT>actor</SCRIPT>")),
-            JsonSerializer.SerializeToElement(Click(account: ""))], loadedAt: End) with { Senders = ["sender@example.net"] };
+            JsonSerializer.SerializeToElement(Click(account: ""))], loadedAt: End) with { Senders = ["sender@example.net"], SenderDisplayNames = ["Casey \"Sender\" <review> & Co"] };
         cache.SaveEmailSummary(owner, saved.Id, message.Key, summary);
         async Task<HttpResponseMessage> Post(string investigation, string key, bool token = true)
         {
@@ -217,10 +292,65 @@ internal static class EmailSummaryChecks
         var html = await response.Content.ReadAsStringAsync();
         check(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true && html.Contains("SPF") && html.Contains("Recipients") &&
             html.Contains("&lt;script&gt;actor&lt;/script&gt;") && !html.Contains("<script>actor"), "summary endpoint restores cached details and HTML-encodes evidence in an uncached response");
-        check(html.Contains("Connected evidence") && html.Contains("Reported senders") && html.Contains("sender@example.net") &&
-            System.Text.RegularExpressions.Regex.Matches(html, "class=\"email-click-person\"").Count == 2 &&
-            html.Contains("2 click records") && html.Contains("Account not reported") && html.Contains("Blocked") && html.Contains("email-delivered"),
-            "cached email relationships group repeated click accounts into expandable evidence and keep missing accounts and delivery outcomes explicit");
+        check(html.Contains("Reported Links") && html.Contains("Clicked Links") && html.Contains("<h4 id=\"email-links-title\">Links</h4>") && html.Contains("https://example.test/&lt;script&gt;unsafe&lt;/script&gt;?a=1&amp;b=2") &&
+            !html.Contains("href=\"https://example.test"), "message links render as encoded text inside the summary without opening suspicious destinations");
+        check(html.Contains("Connected evidence") && html.Contains("Reported Senders") && html.Contains("sender@example.net") &&
+            System.Text.RegularExpressions.Regex.Matches(html, "class=\"email-click-person\"").Count == 1 &&
+            html.Contains("3 click records") && html.Contains("Account not reported") && html.Contains("Blocked") && html.Contains("email-delivered"),
+            "cached email relationships group clicks by URL under Links and keep accounts, click outcomes and delivery explicit");
+        var forms = System.Text.RegularExpressions.Regex.Matches(html, "<form[^>]*class=\"email-link-investigation\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(match => match.Value).ToArray();
+        check(forms.Length == 2, "each reported and clicked URL gets an Investigate action after summary refresh");
+        foreach (var form in forms)
+        {
+            var fields = System.Text.RegularExpressions.Regex.Matches(form, "name=\"([^\"]+)\"[^>]*value=\"([^\"]*)\"")
+                .ToDictionary(match => match.Groups[1].Value, match => WebUtility.HtmlDecode(match.Groups[2].Value));
+            check(form.Contains("action=\"/investigate/url\"") && fields["Query.Kind"] == "URL" && fields["Query.Hours"] == "0" &&
+                fields["__RequestVerificationToken"].Length > 0 && DateTimeOffset.Parse(fields["Query.Start"]) == result.Start &&
+                DateTimeOffset.Parse(fields["Query.End"]) == result.End &&
+                (summary.Links.Any(link => link.Url == fields["Query.Account"]) || summary.Clicks.Any(click => click.Url == fields["Query.Account"])),
+                "email link action posts an encoded exact URL and the original time range to Bifrost with antiforgery protection");
+            using var pivot = new HttpRequestMessage(HttpMethod.Post, "/investigate/url") { Content = new FormUrlEncodedContent(fields) };
+            pivot.Headers.Add("Cookie", cookie);
+            var opened = await web.SendAsync(pivot);
+            var id = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(opened.Headers.Location?.OriginalString.Split('?').Last() ?? "")["investigation"].ToString();
+            var investigated = cache.Get(owner, id, InvestigationKind.URL);
+            check(opened.StatusCode == HttpStatusCode.Redirect && investigated?.Result.Account == fields["Query.Account"] &&
+                investigated.Result.Start == result.Start && investigated.Result.End == result.End,
+                "reported and clicked link buttons open URL investigations without changing query text or time bounds");
+            fields.Remove("__RequestVerificationToken");
+            using var rejected = new HttpRequestMessage(HttpMethod.Post, "/investigate/url") { Content = new FormUrlEncodedContent(fields) };
+            rejected.Headers.Add("Cookie", cookie);
+            check((await web.SendAsync(rejected)).StatusCode == HttpStatusCode.BadRequest, "email link investigation cannot bypass antiforgery protection");
+        }
+        var nameCard = System.Text.RegularExpressions.Regex.Match(html, "<button[^>]*data-display-name=\"([^\"]*)\"[^>]*>");
+        var literalName = WebUtility.HtmlDecode(nameCard.Groups[1].Value);
+        check(nameCard.Success && nameCard.Value.Contains("type=\"button\"") && nameCard.Value.Contains("&lt;review&gt;") &&
+            nameCard.Value.Contains("aria-controls=\"email-display-name-dialog\"") && literalName == summary.SenderDisplayNames.Single(),
+            "summary refresh renders a safe display-name card that opens the existing confirmation dialog with the literal name");
+        var nameFields = new Dictionary<string, string> { ["Query.Kind"] = "Email", ["Query.EmailField"] = "SenderDisplayName", ["Query.Account"] = literalName,
+            ["Query.Hours"] = "0", ["Query.Start"] = result.Start.ToString("O"), ["Query.End"] = result.End.ToString("O"), ["__RequestVerificationToken"] = WebUtility.HtmlDecode(csrf) };
+        using var namePivot = new HttpRequestMessage(HttpMethod.Post, "/investigate/email") { Content = new FormUrlEncodedContent(nameFields) };
+        namePivot.Headers.Add("Cookie", cookie);
+        var nameResponse = await web.SendAsync(namePivot);
+        var nameId = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(nameResponse.Headers.Location?.OriginalString.Split('?').Last() ?? "")["investigation"].ToString();
+        var nameSearch = cache.Get(owner, nameId, InvestigationKind.Email);
+        check(nameResponse.StatusCode == HttpStatusCode.Redirect && nameSearch?.Query.Account == summary.SenderDisplayNames.Single() &&
+            nameSearch.Query.EmailField == EmailSearchField.SenderDisplayName && nameSearch.Result.Start == result.Start && nameSearch.Result.End == result.End,
+            "confirming a sender-name card reaches the email investigation with the literal name and original time window");
+        nameFields.Remove("__RequestVerificationToken");
+        using var noNameToken = new HttpRequestMessage(HttpMethod.Post, "/investigate/email") { Content = new FormUrlEncodedContent(nameFields) };
+        noNameToken.Headers.Add("Cookie", cookie);
+        check((await web.SendAsync(noNameToken)).StatusCode == HttpStatusCode.BadRequest, "sender-name pivot remains protected by antiforgery validation");
+        cache.SaveEmailSummary(owner, saved.Id, message.Key, summary with { Links = [new("https://example.test/" + new string('a', 1024), "Test", null)],
+            Clicks = [new(null, "javascript:alert(1)", "Unknown", null, "Test"), new(null, null, "Unknown", null, "Test")], SenderDisplayNames = [new string('a', 255), "<>"] });
+        var unsupported = await (await Post(saved.Id, message.Key)).Content.ReadAsStringAsync();
+        check(!unsupported.Contains("<form") && System.Text.RegularExpressions.Regex.Matches(unsupported, "type=\"button\" class=\"secondary-button\" disabled").Count == 3 &&
+            unsupported.Contains("No supported web URL") && unsupported.Contains("1024"),
+            "unsupported, missing and oversized URLs retain their evidence and show disabled Investigate actions with an explanation");
+        check(!unsupported.Contains("email-display-name-card") && unsupported.Contains(new string('a', 255)) && unsupported.Contains("254") && unsupported.Contains("letter or number"),
+            "invalid and oversized display names remain evidence without offering a search that would fail validation");
+        cache.SaveEmailSummary(owner, saved.Id, message.Key, summary);
         check((await Post(saved.Id, message.Key, false)).StatusCode == HttpStatusCode.BadRequest, "email summary POST requires an antiforgery token");
         check((await Post(saved.Id, new string('A', 64))).StatusCode == HttpStatusCode.NotFound &&
             (await Post(Guid.NewGuid().ToString("N"), message.Key)).StatusCode == HttpStatusCode.NotFound,

@@ -12,7 +12,11 @@ var loadHistory = Model.Saved?.Origin != "File investigation";
 }
 <h2 id="file-title">@file.Identity.Name</h2>
 </div><span class="file-host">@file.Identity.Provider</span></div>
-<p class="file-location">@(file.Identity.Location ?? file.Identity.Device ?? "Location not reported")</p>
+@if (Bifrost.Services.FileEvidence.DocumentUrl(file.Identity) is { } documentUrl)
+{
+<p class="file-location"><a href="@documentUrl" target="_blank" rel="noopener noreferrer" class="file-document-link"><strong>Open document</strong><span>@documentUrl</span></a></p>
+}
+else { <p class="file-location">@(file.Identity.Location ?? file.Identity.Device ?? "Location not reported")</p> }
 <dl class="file-facts">
 <div><dt>Owner reported in logs</dt><dd>@(file.Owners.Length > 0 ? string.Join("; ", file.Owners) : "Not reported")</dd></div>
 <div><dt>Created</dt><dd>@if (file.CreatedAt is { } created) { <time data-cache-time datetime="@created.ToString("O")">@created.ToString("u")</time> } else { <span>Not reported in loaded logs</span> }</dd></div>

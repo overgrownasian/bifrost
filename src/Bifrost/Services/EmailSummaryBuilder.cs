@@ -8,13 +8,16 @@ namespace Bifrost.Services;
 public static class EmailSummaryBuilder
 {
     public static EmailSummary Build(IEnumerable<SecurityEvent> events, IEnumerable<JsonElement>? emails = null,
-        IEnumerable<JsonElement>? clicks = null, IEnumerable<string>? warnings = null, DateTimeOffset? loadedAt = null)
+        IEnumerable<JsonElement>? clicks = null, IEnumerable<string>? warnings = null, DateTimeOffset? loadedAt = null,
+        IEnumerable<JsonElement>? urls = null)
     {
         var senders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var senderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var recipients = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var auth = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase) {
             ["SPF"] = [], ["DKIM"] = [], ["DMARC"] = [] };
         var observations = new List<EmailClickSummary>();
+        var links = new List<EmailLinkSummary>();
         void Read(JsonElement row, string source, DateTimeOffset? time, bool graphClick = false)
         {
             var operation = EventNormalizer.First(row, ["Operation", "action"]);
@@ -37,7 +40,10 @@ public static class EmailSummaryBuilder
             }
             var item = new SecurityEvent("summary", time, "", "", "", source, false, null, [], [], row);
             var message = EmailMessages.Read(item);
+            if (message.Subject is not null || message.NetworkId is not null || message.InternetId is not null || message.Senders.Length > 0 || message.Recipients.Length > 0)
+                links.AddRange(EmailLinks.Read(row, source));
             senders.UnionWith(message.Senders);
+            senderNames.UnionWith(message.SenderDisplayNames);
             var delivery = EventNormalizer.First(row, ["DeliveryAction"]);
             foreach (var recipient in message.Recipients)
             {
@@ -59,12 +65,16 @@ public static class EmailSummaryBuilder
         }
         foreach (var row in emails ?? []) Read(row, "Microsoft Defender", null);
         foreach (var row in clicks ?? []) Read(row, "Microsoft Defender", null, true);
+        foreach (var row in urls ?? []) links.AddRange(EmailLinks.Read(row, "Microsoft Defender / Graph"));
         return new(recipients.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(pair => new EmailRecipientSummary(pair.Key, pair.Value.Order().ToArray())).ToArray(),
             observations.DistinctBy(click => (click.Account?.ToLowerInvariant(), click.Url, click.Action, click.Timestamp, click.Source))
                 .OrderByDescending(click => click.Timestamp).ToArray(),
             auth.Select(pair => new EmailAuthenticationSummary(pair.Key, pair.Value.Order().ToArray())).ToArray(),
-            warnings?.Distinct().ToArray() ?? [], loadedAt) { Senders = senders.Order(StringComparer.OrdinalIgnoreCase).ToArray() };
+            warnings?.Distinct().ToArray() ?? [], loadedAt) {
+                Senders = senders.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                SenderDisplayNames = senderNames.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Links = links.Distinct().OrderBy(link => link.Url, StringComparer.Ordinal).ThenBy(link => link.Source).ToArray() };
     }
 
     private static void ReadAuthentication(JsonElement value, Dictionary<string, HashSet<string>> results, int depth = 0)

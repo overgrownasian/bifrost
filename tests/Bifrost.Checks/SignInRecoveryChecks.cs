@@ -45,7 +45,7 @@ internal static class SignInRecoveryChecks
         check(audit.Title == "Sign-in session expired" && audit.Account == "alex@example.com" && audit.Summary.Contains("sign-in frequency") &&
             Fact(audit, "Audit operation result (not sign-in outcome)") == "Success", "audit actor identity and expired-session cause survive a misleading audit Success status");
         var expired = Normalize(prefix.Replace("\"errorCode\":0", "\"errorCode\":70044,\"failureReason\":\"Session expired due to sign-in frequency checks.\"") + "tail\":\"cut");
-        check(expired.Title == "Sign-in session expired: Network admin — portal" && expired.Summary.StartsWith("Error 70044: Session expired") &&
+        check(expired.Title == "Sign-in session expired: Network admin — portal" && expired.Summary.Contains("Error 70044: Session expired") &&
             expired.IsAuthentication && !expired.IsDetection, "recovered expired sessions expose the failure reason in the timeline without inventing a detection");
 
         var rows = EntraApplicationNames.Enrich([recovered, audit]);

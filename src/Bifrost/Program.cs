@@ -196,6 +196,7 @@ builder.Services.AddHttpClient("GraphSafeLinks", client =>
     client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddScoped<GraphSafeLinksService>();
+builder.Services.AddScoped<AdluminEmailSummaryService>();
 builder.Services.AddScoped<GraphEmailSummaryService>();
 
 var app = builder.Build();

@@ -121,7 +121,7 @@ internal static class Microsoft365Checks
                 new { Name = "IsCompliant", Value = "False" }, new { Name = "IsCompliantAndManaged", Value = "False" }, new { Name = "SessionId", Value = "session-id" } }
         };
         var sts = Normalize(stsPayload, "azure_office365");
-        check(sts.Title == "Sign-in blocked by Conditional Access" && sts.Summary.StartsWith("Resource: Microsoft Graph.") && Fact(sts, "Error code") == "53003" &&
+        check(sts.Title == "Sign-in blocked by Conditional Access" && sts.Summary.Contains("Resource: Microsoft Graph.") && Fact(sts, "Error code") == "53003" &&
             Fact(sts, "Sign-in result") == "Blocked by Conditional Access" && Fact(sts, "Failure reason")!.Contains("token issuance") && !sts.Summary.Contains("Success"),
             "STS Conditional Access failure outranks HTTP/audit Success in the title and summary");
         check(Fact(sts, "Audit operation result (not sign-in outcome)") == "Success" && Fact(sts, "Audit result detail (reported)") == "Success" &&
@@ -138,7 +138,7 @@ internal static class Microsoft365Checks
         var localLoginRaw = JsonSerializer.SerializeToElement(new { event_type = "office365_events", Operation = "UserLoggedIn", ErrorNumber = "0",
             ApplicationId = localAppId, ObjectId = "00000003-0000-0000-c000-000000000000", UserId = "alex@example.com" });
         var localLogin = EventNormalizer.Normalize(localLoginRaw, "endpoint_data", new(), localAppId);
-        check(localLogin.Title == "Sign-in succeeded: Bifrost" && localLogin.Summary.StartsWith("Resource: Microsoft Graph.") &&
+        check(localLogin.Title == "Sign-in succeeded: Bifrost" && localLogin.Summary.Contains("Resource: Microsoft Graph.") &&
             Fact(localLogin, "Application") == "Bifrost" && Fact(localLogin, "Resource") == "Microsoft Graph" &&
             localLogin.Raw.GetRawText() == localLoginRaw.GetRawText(), "the configured application ID identifies Bifrost while Graph remains a separate resource and raw evidence stays unchanged");
         foreach (var configuredId in new[] { null, "invalid", "00000003-0000-0000-c000-000000000000" })
@@ -146,7 +146,7 @@ internal static class Microsoft365Checks
                 "an unknown client is not named Bifrost or Microsoft Graph from its resource ID");
         var namedLogin = Normalize(new { Operation = "UserLoggedIn", ErrorNumber = "0", ApplicationDisplayName = "Staff Portal",
             ObjectId = "00000003-0000-0000-c000-000000000000" }, "azure_office365");
-        check(namedLogin.Title == "Sign-in succeeded: Staff Portal" && namedLogin.Summary.StartsWith("Resource: Microsoft Graph."),
+        check(namedLogin.Title == "Sign-in succeeded: Staff Portal" && namedLogin.Summary.Contains("Resource: Microsoft Graph."),
             "reported application names take the title while resource names remain in the summary");
         check(Fact(sts, "Authentication method code (reported)") == "16" && Fact(sts, "Request type") == "Login:login" &&
             Fact(sts, "User agent")!.Contains("iPhone") && Fact(sts, "Session ID") == "session-id" && Fact(sts, "Inter-system ID") == "cross-service-id" &&

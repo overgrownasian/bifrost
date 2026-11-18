@@ -20,3 +20,11 @@ assert.deepEqual(JSON.parse(JSON.stringify(refs(merged, [{ evidenceCaptureId: 'c
     { captureId: 'capture-a', eventId: 'a' }, { captureId: 'capture-a', eventId: 'audit' }
 ]);
 console.log('PASS a merged Adlumin attempt saves both original logs from the unchanged source capture');
+const many = context.window.BifrostEvidenceLocker.referencesMany;
+assert.deepEqual(JSON.parse(JSON.stringify(many([graph, { sourceRecords: [graph, adlumin] }, adlumin], captures))), [
+    { captureId: 'capture-g', eventId: 'g' }, { captureId: 'capture-a', eventId: 'a' }
+]);
+assert.equal(many([adlumin, { id: 'missing' }], captures).length, 0);
+assert.equal(many([adlumin], [{ ...captures[0], isDemo: true }]).length, 0);
+assert.equal(many([], captures).length, 0);
+console.log('PASS bulk selection deduplicates originals across events and refuses missing or demo captures without silently omitting evidence');

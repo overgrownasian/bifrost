@@ -1,5 +1,39 @@
 # BIFROST design direction
 
+User Investigation's Sign-in logs uses the reference's compact, left-aligned
+columns and thin row separators within the existing navy #0d1e2d surface, ice
+#e4f1f8 text, muted #9bb0c1 metadata, cyan #65d9f1 controls and amber #f4bd69
+unsuccessful outcomes. Segoe UI carries table values; Bahnschrift carries the
+heading. A closed disclosure spans both columns immediately below Connected
+evidence and User behavior. Keep a sticky header and horizontal scrolling for
+narrow screens. Review: match the reference's evidence density, avoid decorative
+cards, and preserve unknown/pending outcomes rather than inventing missing data.
+
+Microsoft 365 sign-ins lead their existing timeline summary with the reported
+authentication method and step result. Keep the navy panels, ice text and compact
+Segoe UI evidence copy; no additional badges. Surface failed steps first in the
+preview, retain the overall sign-in/Conditional Access outcome, and keep the full
+step sequence in the inspector. Review: policy blocks must not hide password
+failures, imply a correct password, or change the source's severity rating.
+
+Device Investigation uses users -> investigated device -> IPs. Reuse the existing
+navy panels, cyan controls, lavender user markers and teal/amber IP markers,
+Segoe UI data and Bahnschrift headings. Keep node text left aligned and the device
+centered. Review: the investigated device belongs only in the center; expanded
+entities show users and IPs with record counts. User cards open User Investigation
+for that account using the exact investigation start/end; IP cards filter events.
+Keep the same cards, with an action-specific tooltip and accessible name.
+
+URL Investigation keeps the compact search toolbar and existing navy #0d1e2d
+panels, ice #e4f1f8 text, muted #9bb0c1 context, cyan #65d9f1 controls and amber
+#f4bd69 outcomes. Segoe UI carries data; Bahnschrift carries section headings.
+Layout: URL contains / time range; users -> queried text -> IPs; compact web
+activity filters; a user table with request/click/outcome counts above the timeline
+and event inspector. Everything is left aligned. Long URLs wrap and remain inert
+text. Review: use recorded requests/clicks rather than implying every proxy tunnel
+is a human visit; show unknown users and outcomes explicitly. Reuse the existing
+selection/filter behavior instead of a new dashboard or a tall introductory panel.
+
 iboss enrichment reuses the existing investigation layout: left-aligned action
 and destination in the timeline, followed by user, method, categories and policy
 group; ordered request/client/traffic/security facts in the inspector. Keep navy

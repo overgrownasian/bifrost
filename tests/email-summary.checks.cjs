@@ -32,7 +32,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     const cached = setup('false'); assert.equal(cached.calls(), 0); cached.submit(); assert.equal(cached.fields().Refresh, 'true');
     cached.respond(); await settle();
     console.log('PASS cached summaries do not reload automatically; refresh explicitly requests new evidence');
-    const timeout = setup(); timeout.timers.get(125000)(); await settle();
+    const timeout = setup(); timeout.timers.get(225000)(); await settle();
     assert.match(timeout.node('email-summary-status').textContent, /timed out/); assert.equal(timeout.node('email-summary-content').innerHTML, 'Loaded evidence'); assert.equal(timeout.timers.size, 0);
     timeout.submit(); assert.equal(timeout.calls(), 2); timeout.respond(); await settle();
     console.log('PASS timeouts preserve existing evidence and permit retry');

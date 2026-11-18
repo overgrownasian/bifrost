@@ -36,6 +36,19 @@ permission histories collapse; controls wrap on narrow screens.
 
 ## Evidence boundaries
 
+The event inspector and file overview provide **Open document** links from
+structured file evidence. Google `doc_id` and `doc_type` reconstruct a Docs,
+Sheets or Slides editor URL; other types use the Drive viewer. Microsoft links
+use the recorded or reconstructed SharePoint/OneDrive location. No provider
+lookup or document fetch is needed to create a link. Every destination is visible,
+opens in a separate tab with `noopener noreferrer`, and requires the viewer's
+existing access. Missing or malformed identifiers cannot produce a link. Only
+HTTPS Google Drive/Docs, SharePoint and OneDrive hosts qualify; arbitrary URLs
+and local endpoint paths remain evidence text. Original logs stay unchanged.
+
+Google documents use the documented
+[document ID URL format](https://developers.google.com/workspace/docs/api/concepts/document).
+
 Adlumin search uses bounded time windows and existing pagination/size limits.
 It does not establish that every historical log was collected. Creation time is
 reported only from explicit creation metadata/events or a provider response;

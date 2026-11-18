@@ -4,14 +4,24 @@
         const sources = event.sourceRecords || [event], result = [];
         for (const source of sources) {
             const capture = captures.find(capture => capture?.evidenceCaptureId && capture.events.some(record => record.id === source.id));
-            if (!capture) return []; // Never silently omit an original from a merged event.
+            if (!capture || capture.isDemo) return []; // Never silently omit an original from a merged event.
             result.push({ captureId: capture.evidenceCaptureId, eventId: source.id });
         }
         return result;
     }
-    window.BifrostEvidenceLocker = { references };
+    function referencesMany(events, captures) {
+        const unique = new Map();
+        for (const event of events) {
+            const originals = references(event, captures);
+            if (!originals.length) return [];
+            for (const reference of originals) unique.set(JSON.stringify([reference.captureId, reference.eventId]), reference);
+        }
+        return [...unique.values()];
+    }
+    window.BifrostEvidenceLocker = { references, referencesMany };
     const dialog = document.getElementById("save-evidence-dialog");
     if (!dialog) return;
+    const maxRecords = Number(dialog.dataset.maxRecords);
     const form = document.getElementById("save-evidence-form"), quick = document.getElementById("quick-case-form");
     const choice = document.getElementById("save-case-choice"), status = document.getElementById("save-evidence-status"), submit = document.getElementById("save-evidence-submit");
     const link = document.getElementById("saved-case-link");
@@ -23,32 +33,41 @@
         if (!response.ok) throw Error(data.error || "The case could not be saved. Try again.");
         return data;
     }
-    async function open(event, captures, button) {
+    async function open(events, captures, button) {
+        const originals = referencesMany(events, captures);
+        if (!originals.length || originals.length > maxRecords) return;
         trigger = button; const current = ++generation;
         form.reset(); link.hidden = true; choice.replaceChildren(); status.textContent = "Loading cases…"; submit.disabled = true;
         quick.querySelector("[data-form-status]").textContent = "";
-        form.elements.Records.value = JSON.stringify(references(event, captures));
-        document.getElementById("save-evidence-description").textContent = event.title + ((event.sourceRecords?.length || 0) > 1 ? " — saves all " + event.sourceRecords.length + " source records." : "");
+        form.elements.Records.value = JSON.stringify(originals);
+        document.getElementById("save-evidence-description").textContent = events.length === 1
+            ? events[0].title + (originals.length > 1 ? " — saves all " + originals.length + " source records." : "")
+            : events.length + " selected timeline events. Saves all " + originals.length + " original source records to the case's evidence timeline.";
         dialog.showModal();
         try {
             const result = await json(form.action.replace("handler=Save", "handler=Choices"));
             if (current !== generation) return;
             for (const item of result.cases) choice.add(new Option(item.title + (item.shared ? " (shared)" : ""), item.id));
             submit.disabled = loading || !choice.options.length;
-            status.textContent = choice.options.length ? "" : "Create a case below to save this record.";
+            status.textContent = choice.options.length ? "" : "Create a case below to save the selected evidence.";
         } catch (error) { if (current === generation) status.textContent = error.message; }
     }
     function select(button, event, captures) {
-        const available = references(event, captures).length > 0;
+        selectMany(button, [event], captures);
+    }
+    function selectMany(button, events, captures) {
+        const count = referencesMany(events, captures).length;
+        const available = count > 0 && count <= maxRecords;
         button.disabled = !available;
-        button.title = available ? "Preserve this evidence in a case" : "Refresh the investigation to make its original records available for saving.";
-        button.onclick = () => open(event, captures, button);
+        button.title = available ? "Preserve the selected original evidence in a case" : !events.length ? "Select timeline events to add to a case." : count > maxRecords
+            ? "Select up to " + maxRecords + " original source records per save." : "Original records are unavailable or sample data. Refresh live evidence before saving.";
+        button.onclick = () => open(events, captures, button);
     }
     function button(event, captures) {
         const button = document.createElement("button"); button.type = "button";
         button.className = "secondary-button locker-save-action"; button.textContent = "Save to case"; select(button, event, captures); return button;
     }
-    Object.assign(window.BifrostEvidenceLocker, { select, button });
+    Object.assign(window.BifrostEvidenceLocker, { select, selectMany, button, maxRecords });
     document.getElementById("close-save-evidence").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { generation++; trigger?.focus(); });
     form.addEventListener("submit", async event => {

@@ -102,6 +102,7 @@ internal static class CheckRunner
             "observed endpoint audit fields map without converting numeric risk scores");
         SentinelOneChecks.Run(Check);
         Microsoft365Checks.Run(Check);
+        AuthenticationDetailChecks.Run(Check);
         await SignInRecoveryChecks.Run(Check);
         MailSendChecks.Run(Check);
         MailAccessChecks.Run(Check);
@@ -109,6 +110,7 @@ internal static class CheckRunner
         GoogleWorkspaceChecks.Run(Check);
         FirewallChecks.Run(Check);
         await IbossChecks.Run(Check);
+        await UrlInvestigationChecks.Run(Check);
         SilverfortChecks.Run(Check);
         CommonLogChecks.Run(Check);
         MicrosoftSecurityChecks.Run(Check);
@@ -118,6 +120,8 @@ internal static class CheckRunner
         UserBehaviorChecks.Run(Check);
         await InvestigationTypeChecks.Run(Check);
         await EmailMessageChecks.Run(Check);
+        await EmailSourceChecks.Run(Check);
+        await PhishingChecks.Run(Check);
         await EmailSummaryChecks.Run(Check);
         await AuthenticationNetworkChecks.Run(Check);
         await NamedNetworkChecks.Run(Check);
@@ -135,7 +139,7 @@ internal static class CheckRunner
         ServerStorageChecks.Run(Check);
         EvidenceLockerChecks.Run(Check);
         Check(DemoData.Search("nobody@example.com", End.AddDays(-1), End).Events.Count == 0 &&
-              DemoData.Search("alex.morgan", End.AddHours(-1), End).Events.Count == 4, "demo search and time range are real filters");
+              DemoData.Search("alex.morgan", End.AddHours(-1), End).Events.Count == 6, "demo search and time range are real filters");
 
         var page = await Search("Page", Json(Page(Record, ""","total_count":2,"page":1""")), Json(Page(Record.Replace("\"1\"", "\"2\""), ""","total_count":2,"page":2""")));
         var localLoginHandler = new StubHandler([Json(Page("""{"event_type":"office365_events","Operation":"UserLoggedIn","ErrorNumber":"0","ApplicationId":"22222222-2222-2222-2222-222222222222","ObjectId":"00000003-0000-0000-c000-000000000000","UserId":"alex@example.com"}""", ",\"total_records\":1"))]);
@@ -321,6 +325,7 @@ internal static class CheckRunner
             "User Investigation replaces the activity chart with behavior summary controls");
         var csrfValue = System.Text.RegularExpressions.Regex.Match(pageHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
         var csrfCookie = string.Join("; ", allowed.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]));
+        await SharedDocumentPhishingChecks.Routes(web, CookieValue(), Check);
         await EvidenceLockerChecks.Routes(web, scope.ServiceProvider, cookie, Check);
         await ManagedIpBlocklistChecks.Routes(web, scope.ServiceProvider, cookie, Check);
         using var invalidReputation = new HttpRequestMessage(HttpMethod.Post, "/IpReputation") { Content = new FormUrlEncodedContent(new Dictionary<string, string> {
@@ -336,6 +341,10 @@ internal static class CheckRunner
             Check(typeResponse.StatusCode == HttpStatusCode.OK && typeHtml.Contains("<h1>" + type.Label + "</h1>") &&
                 typeHtml.Contains("aria-current=\"page\"") && typeHtml.Contains("name=\"Query.Kind\"") &&
                 (type.Kind == InvestigationKind.User || !typeHtml.Contains("id=\"graph-signins\"")), type.Label + " route renders the correct workbench and search type");
+            if (type.Kind == InvestigationKind.Device)
+                Check(typeHtml.Contains("id=\"user-nodes\"") && typeHtml.Contains("id=\"ip-nodes\"") &&
+                    !typeHtml.Contains("id=\"device-nodes\"") && typeHtml.Contains("<strong>Investigated device</strong>"),
+                    "device relationships place users and IPs around the investigated device");
         }
         async Task<HttpResponseMessage> TypePost(string slug, string kind, string term, string hours = "24", string start = "", string end = "", string emailField = "SenderOrRecipient")
         {
@@ -350,12 +359,49 @@ internal static class CheckRunner
         var emailSubjectHtml = await (await TypePost("email", "Email", "invoice review", emailField: "Subject")).Content.ReadAsStringAsync();
         Check(emailSubjectHtml.Contains("Sample invoice review") && emailSubjectHtml.Contains("id=\"email-results-title\"") &&
             !emailSubjectHtml.Contains("id=\"investigation-data\""), "subject search POST displays matching messages before an individual timeline");
+        var senderNameHtml = await (await TypePost("email", "Email", "sey SEN", emailField: "SenderDisplayName")).Content.ReadAsStringAsync();
+        Check(senderNameHtml.Contains("Sample invoice review") && senderNameHtml.Contains("Display names: Casey Sender") &&
+            senderNameHtml.Contains("value=\"SenderDisplayName\" selected=\"selected\""),
+            "sender display-name POST accepts a partial name, preserves its mode and lists the matching messages");
         Check(filePost.StatusCode == HttpStatusCode.OK && !(await filePost.Content.ReadAsStringAsync()).Contains("without spaces or query operators"), "file search form preserves its type and accepts filenames with spaces");
+        var urlHtml = await (await TypePost("url", "URL", "ample.net/doc")).Content.ReadAsStringAsync();
+        using var urlResult = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(urlHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value);
+        Check(urlHtml.Contains("id=\"url-users\"") && urlHtml.Contains("id=\"url-filters\"") && urlHtml.Contains("id=\"user-nodes\"") &&
+            urlResult.RootElement.GetProperty("events").GetArrayLength() == 4 && urlResult.RootElement.GetProperty("events").EnumerateArray().All(item =>
+                item.GetProperty("urlActivity").GetProperty("urls").EnumerateArray().All(url => url.GetString()!.Contains("ample.net/doc"))),
+            "URL form POST finds partial host/path text and renders user relationships, web activity controls and original evidence");
         Check((await (await TypePost("ip", "IP", "127.1")).Content.ReadAsStringAsync()).Contains("Enter one valid IPv4 or IPv6"), "IP form displays typed validation instead of querying ambiguous addresses");
         Check((await (await TypePost("device", "User", "alex")).Content.ReadAsStringAsync()).Contains("The search type changed"), "posted investigation type cannot silently override the selected route");
         var customEnd = DateTimeOffset.UtcNow.AddDays(-2); var customStart = customEnd.AddHours(-2);
+        var deviceHtml = await (await TypePost("device", "Device", "FIELD-LT-042", "0", customStart.ToString("O"), customEnd.ToString("O"))).Content.ReadAsStringAsync();
+        var userForm = System.Text.RegularExpressions.Regex.Match(deviceHtml, "<form[^>]*id=\"user-investigation-form\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        string UserField(string name) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(userForm, "name=\"" + name + "\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
+        Check(userForm.Contains("action=\"/investigate/user\"") && UserField("Query.Kind") == "User" && UserField("Query.Hours") == "0" &&
+            UserField("__RequestVerificationToken").Length > 0 && DateTimeOffset.Parse(UserField("Query.Start")) == customStart &&
+            DateTimeOffset.Parse(UserField("Query.End")) == customEnd,
+            "device relationships offer an antiforgery-protected user investigation preserving exact time bounds");
+        using var deviceResult = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(deviceHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value);
+        var relatedAccount = deviceResult.RootElement.GetProperty("events").EnumerateArray().First(item => !string.IsNullOrWhiteSpace(item.GetProperty("account").GetString())).GetProperty("account").GetString()!;
+        var userPivotHtml = await (await TypePost("user", UserField("Query.Kind"), relatedAccount, UserField("Query.Hours"), UserField("Query.Start"), UserField("Query.End"))).Content.ReadAsStringAsync();
+        using var userPivot = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(userPivotHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value);
+        Check(userPivotHtml.Contains("<h1>User Investigation</h1>") && userPivot.RootElement.GetProperty("account").GetString() == relatedAccount &&
+            userPivot.RootElement.GetProperty("start").GetDateTimeOffset() == customStart && userPivot.RootElement.GetProperty("end").GetDateTimeOffset() == customEnd &&
+            !userPivotHtml.Contains("id=\"user-investigation-form\""), "device user pivot opens the selected account in the exact original time window");
         var customHtml = await (await TypePost("user", "User", "alex.morgan@example.com", "0", customStart.ToString("O"), customEnd.ToString("O"))).Content.ReadAsStringAsync();
         var customJson = System.Text.RegularExpressions.Regex.Match(customHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value;
+        var urlForm = System.Text.RegularExpressions.Regex.Match(customHtml, "<form[^>]*id=\"url-investigation-form\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        string UrlField(string name) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(urlForm, "name=\"" + name + "\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
+        using var urlTargets = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(customHtml, "<script type=\"application/json\" id=\"url-investigation-targets\">(.*?)</script>").Groups[1].Value);
+        Check(urlForm.Contains("action=\"/investigate/url\"") && UrlField("Query.Kind") == "URL" && UrlField("Query.Hours") == "0" &&
+            UrlField("__RequestVerificationToken").Length > 0 && DateTimeOffset.Parse(UrlField("Query.Start")) == customStart &&
+            DateTimeOffset.Parse(UrlField("Query.End")) == customEnd && urlTargets.RootElement.EnumerateObject().Count() == 3,
+            "user inspector exposes only its iboss destinations and an antiforgery-protected URL search preserving exact bounds");
+        var urlPivotHtml = await (await TypePost("url", UrlField("Query.Kind"), urlTargets.RootElement.EnumerateObject().First().Value.GetString()!,
+            UrlField("Query.Hours"), UrlField("Query.Start"), UrlField("Query.End"))).Content.ReadAsStringAsync();
+        using var urlPivot = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(urlPivotHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value);
+        Check(urlPivot.RootElement.GetProperty("start").GetDateTimeOffset() == customStart && urlPivot.RootElement.GetProperty("end").GetDateTimeOffset() == customEnd &&
+            urlPivot.RootElement.GetProperty("events").EnumerateArray().Select(item => item.GetProperty("account").GetString()).Distinct().Count() == 2 &&
+            !urlPivotHtml.Contains("id=\"investigate-selected-url\""), "iboss URL pivot searches across users in the original time window without recursively offering itself");
         using var customResult = JsonDocument.Parse(customJson);
         Check(customResult.RootElement.GetProperty("start").GetDateTimeOffset() == customStart && customResult.RootElement.GetProperty("end").GetDateTimeOffset() == customEnd &&
             customHtml.Contains("datetime-local") && customHtml.Contains("id=\"investigation-start-utc\""), "Razor POST preserves exact custom bounds in results and re-renders the date/time fields");
@@ -468,8 +514,14 @@ internal static class CheckRunner
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         await EmailSummaryChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        await PhishingChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         Check(savedResponse.StatusCode == HttpStatusCode.OK && savedHtml.Contains("Saved evidence sentinel") && savedHtml.Contains("Incomplete evidence sentinel") &&
             savedHtml.Contains("Refresh evidence") && savedResponse.Headers.CacheControl?.NoStore == true, "authorized cache GET restores exact evidence and warnings without executing a new demo/provider search");
+        Check(savedHtml.Contains("<details id=\"user-sign-in-logs\" class=\"panel user-sign-in-logs\">") &&
+            savedHtml.IndexOf("id=\"user-sign-in-logs\"", StringComparison.Ordinal) > savedHtml.IndexOf("id=\"behavior-actions\"", StringComparison.Ordinal) &&
+            savedHtml.IndexOf("id=\"user-sign-in-logs\"", StringComparison.Ordinal) < savedHtml.IndexOf("class=\"evidence-workbench\"", StringComparison.Ordinal),
+            "user sign-in table starts collapsed below both visualization columns and above the investigation timeline");
         var returnToUser = await SavedGet("/investigate/user");
         Check(returnToUser.StatusCode == HttpStatusCode.Redirect && returnToUser.Headers.Location!.ToString().Contains(savedInvestigation.Id), "sidebar navigation reopens the investigator's latest result for that type");
         var savedCsrf = System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;

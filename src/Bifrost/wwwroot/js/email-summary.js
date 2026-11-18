@@ -8,9 +8,10 @@
     async function load(refresh) {
         if (controller) return;
         controller = new AbortController();
-        const timer = setTimeout(() => controller?.abort(), 125000);
+        // Allow the Adlumin (90s) and Graph (120s) server budgets to finish.
+        const timer = setTimeout(() => controller?.abort(), 225000);
         button.disabled = true; content.setAttribute("aria-busy", "true");
-        status.textContent = "Loading recipients, clicks and authentication from Microsoft Defender…";
+        status.textContent = "Loading email evidence and reported/clicked links. Microsoft links are enriched through Graph…";
         try {
             const body = new FormData(form); body.set("Refresh", String(refresh));
             const response = await fetch(form.action, { method: "POST", body, signal: controller.signal, credentials: "same-origin" });

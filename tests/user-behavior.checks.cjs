@@ -67,6 +67,21 @@ check("the same username in different provider accounts is ambiguous until a ful
     assert.equal(metric(events, "email-sent", "alex@example.com").count, 1);
     assert(summarize(events.slice(0, 1), "alex", events).every(item => item.ambiguous));
 });
+check("File opens combines attributed Google and Microsoft evidence, deduplicates and filters to documents", () => {
+    const open = (id, changes = {}) => event(id, { behaviorCategories: ["file-opened"], ...changes });
+    const events = [open("google-view", { provider: "Google Workspace", title: "Drive file viewed: Project plan" }),
+        open("onedrive", { title: "File accessed: Budget.xlsx", behaviorId: "access-1" }),
+        open("onedrive-copy", { behaviorId: "access-1", source: "detections" }),
+        open("preview", { title: "File previewed: Review.docx" }),
+        open("owner-only", { account: "other@example.com" }), open("no-actor", { account: null }),
+        event("download", { behaviorCategories: ["file-downloaded"] }), event("sent")];
+    const result = metric(events, "file-opened");
+    assert.equal(result.label, "File opens");
+    assert.equal(result.count, 3); assert.equal(result.recordCount, 4);
+    assert.deepEqual([...result.eventIds], ["google-view", "onedrive", "onedrive-copy", "preview"]);
+    assert.equal(timelinePage(events, { ...state, behaviorIds: result.eventIds }, start, end).total, 4);
+    assert.equal(metric(timelineEvents(events, { ...state, source: "provider:Google Workspace" }, start, end), "file-opened").count, 1);
+});
 check("Safe Links counts attributed click records once and filters their evidence, including blocked clicks", () => {
     const events = [event("blocked", { behaviorCategories: ["safe-links-clicked"], behaviorId: "click-1", outsideSourceIps: ["8.8.8.8"] }),
         event("duplicate", { behaviorCategories: ["safe-links-clicked"], behaviorId: "click-1", source: "detections" }),

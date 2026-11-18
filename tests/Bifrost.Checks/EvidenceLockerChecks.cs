@@ -115,5 +115,30 @@ internal static class EvidenceLockerChecks
         check(exported.StatusCode == HttpStatusCode.OK && exported.Content.Headers.ContentType?.MediaType == "application/zip" && exported.Headers.CacheControl?.NoStore == true, "authenticated ZIP download is uncached");
         var graph = cache.Save(user, new(), Result(Event("graph")), "Microsoft Graph sign-ins", false)!;
         check(cache.Latest(user, InvestigationKind.User)!.Id == capture.Id && cache.GetForEvidence(user, graph.Id)!.Origin == "Microsoft Graph sign-ins", "Graph captures are saveable without replacing the last Adlumin investigation");
+        var bulkCreated = await Post("/EvidenceLocker?handler=Create", new() { ["Title"] = "Bulk timeline evidence", ["Summary"] = "" });
+        using var bulkCreatedJson = JsonDocument.Parse(await bulkCreated.Content.ReadAsStringAsync());
+        var bulkId = bulkCreatedJson.RootElement.GetProperty("id").GetString()!;
+        var originals = Enumerable.Range(0, EvidenceLocker.MaxCaptureRecords + 1).Select(index => Event("bulk-" + index)).ToArray();
+        var bulkCapture = cache.Save(user, new() { Account = "alex@example.com" }, Result(originals[0]) with { Events = originals })!;
+        Dictionary<string, string> Batch(IEnumerable<string> ids) => new() { ["CaseId"] = bulkId, ["Records"] = JsonSerializer.Serialize(ids.Select(eventId => new { captureId = bulkCapture.Id, eventId })), ["Note"] = "Selected together" };
+        check((await Post("/EvidenceLocker?handler=Save", Batch([originals[0].Id, "unavailable-original"]))).StatusCode == HttpStatusCode.NotFound &&
+            store.Get(Investigator.From(user), bulkId).Evidence.Count == 0, "a missing original rejects the whole multi-selection before saving any records");
+        check((await Post("/EvidenceLocker?handler=Save", Batch(originals.Select(item => item.Id)))).StatusCode == HttpStatusCode.BadRequest &&
+            store.Get(Investigator.From(user), bulkId).Evidence.Count == 0, "bulk route enforces its source-record limit without a partial save");
+        var batch = Batch(originals.Take(EvidenceLocker.MaxCaptureRecords).Select(item => item.Id));
+        var bulkSaved = await Post("/EvidenceLocker?handler=Save", batch);
+        using var bulkSavedJson = JsonDocument.Parse(await bulkSaved.Content.ReadAsStringAsync());
+        var bulkDetail = store.Get(Investigator.From(user), bulkId);
+        var authoritative = cache.GetForEvidence(user, bulkCapture.Id)!.Result.Events.ToDictionary(item => item.Id, item => item.Raw.GetRawText());
+        check(bulkSaved.StatusCode == HttpStatusCode.OK && bulkSavedJson.RootElement.GetProperty("added").GetInt32() == EvidenceLocker.MaxCaptureRecords &&
+            bulkDetail.Evidence.Count == EvidenceLocker.MaxCaptureRecords && bulkDetail.Evidence.All(evidence => evidence.Note == "Selected together" &&
+                evidence.Snapshot.RawJson == authoritative[evidence.Snapshot.Event.Id]),
+            "a full timeline page saves atomically with every original and the batch note in the case");
+        var bulkPage = await (await Send("/EvidenceLocker/" + bulkId, user)).Content.ReadAsStringAsync();
+        check(bulkPage.Contains("Evidence timeline") && bulkPage.Contains(">E100</span>"), "every record from the batch appears in the case evidence timeline");
+        var again = await Post("/EvidenceLocker?handler=Save", batch);
+        using var againJson = JsonDocument.Parse(await again.Content.ReadAsStringAsync());
+        check(againJson.RootElement.GetProperty("added").GetInt32() == 0 && store.Get(Investigator.From(user), bulkId).Evidence.Count == EvidenceLocker.MaxCaptureRecords,
+            "repeating a bulk save keeps each original once in the case");
     }
 }

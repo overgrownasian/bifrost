@@ -1,0 +1,70 @@
+@page "/investigate/phishing"
+@model PhishingModel
+@using Bifrost.Services
+@{ ViewData["Title"] = "Phishing Investigation"; ViewData["MainClass"] = "investigation-page phishing-page"; }
+<link rel="stylesheet" href="~/css/phishing-investigation.css" asp-append-version="true" />
+<div class="investigation-toolbar" data-no-collapse>
+<header class="investigation-heading"><h1>Phishing Investigation</h1><div class="connection-state"><span class="status-dot @(Model.IsDemo ? "demo" : "")"></span>@(Model.IsDemo ? "Demo environment" : "Microsoft and Google evidence")</div></header>
+<form method="post" class="search-form" id="investigation-search">
+<input type="hidden" asp-for="Query.Account" /><input type="hidden" asp-for="Query.Kind" />
+<div class="search-period"><label for="investigation-hours">Time range</label><select asp-for="Query.Hours" id="investigation-hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
+<button class="primary-button" type="submit">Find phishing records</button>
+<partial name="_CustomTimeRange" model="@(new TimeRangeFields("investigation", Model.Query.Start, Model.Query.End))" />
+<div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+</form></div>
+<p class="phishing-intro">Investigate messages reported by users, phishing detected by Microsoft Defender or Google, and related submissions and review records.</p>
+@if (Model.Notice is { } notice) { <p class="notice" role="status">@notice</p> }
+@if (Model.IsDemo) { <div class="notice demo-notice"><strong>Demo data</strong><span>Fictional phishing records. No live systems are connected.</span></div> }
+@if (Model.Saved is { } saved)
+{
+<div class="investigation-cache-bar"><span>Saved evidence loaded <time data-cache-time datetime="@saved.LoadedAt.ToString("O")">@saved.LoadedAt.ToString("u")</time>. Available until <time data-cache-time datetime="@saved.ExpiresAt.ToString("O")">@saved.ExpiresAt.ToString("u")</time>.</span><button type="submit" form="investigation-search" class="secondary-button">Refresh evidence</button></div>
+}
+@if (Model.Result is { } result)
+{
+@foreach (var warning in result.Warnings) { <div class="notice warning" role="status"><strong>Incomplete evidence</strong><span>@warning</span></div> }
+<section class="panel phishing-coverage"><div class="panel-heading collapse-heading"><h2>Reports and detections</h2><span>@Model.Records.Count evidence records</span></div>
+<div class="phishing-table-wrap"><table><caption class="sr-only">Loaded records by provider and category</caption><thead><tr><th scope="col">Provider</th>@foreach (var category in PhishingEvidence.Categories) { <th scope="col">@category</th> }</tr></thead><tbody>
+@foreach (var provider in new[] { "Microsoft", "Google" })
+{
+<tr><th scope="row">@provider</th>@foreach (var category in PhishingEvidence.Categories)
+{ <td><a asp-page="/Phishing" asp-route-investigation="@Model.Saved?.Id" asp-route-provider="@provider" asp-route-category="@category" aria-label="@provider @category">@Model.Records.Count(record => record.Provider == provider && record.Category == category)</a></td> }</tr>
+}
+</tbody></table></div>
+<p>Counts are evidence records, not unique emails. A report is a suspicion, not a phishing verdict. Reports without a recorded reason are labeled in the results.</p>
+<details><summary>Source coverage and limits</summary><p>Microsoft reports and submission reviews come from Adlumin. Defender detections combine Microsoft Graph email verdicts with alerts in Adlumin. Google reports and detections require Gmail or Alert Center records in the Google Workspace integration in Adlumin.</p><p>Zero results means no matching records were returned; it does not confirm that no phishing occurred. Provider retention, ingestion and query limits apply. Review any incomplete-evidence messages above.</p><p>Sources: @string.Join("; ", result.SearchSources). @result.RecordsScanned records examined.</p></details>
+</section>
+<section class="panel phishing-results"><div class="panel-heading collapse-heading"><h2>Phishing records</h2><span>@Model.Filtered.Count matching records</span></div>
+@if (Model.Saved is not null)
+{
+<form method="get" class="phishing-filters"><input type="hidden" name="investigation" value="@Model.Saved.Id" />
+<div><label asp-for="Provider">Provider</label><select asp-for="Provider"><option value="">All providers</option><option>Microsoft</option><option>Google</option></select></div>
+<div><label asp-for="Category">Record type</label><select asp-for="Category"><option value="">All records</option>@foreach (var category in PhishingEvidence.Categories) { <option>@category</option> }</select></div><button type="submit" class="secondary-button">Filter records</button></form>
+}
+@if (Model.Filtered.Count == 0) { <p class="phishing-empty">No matching records in the available evidence for this time range and filter.</p> }
+@foreach (var record in Model.Filtered.Skip((Model.ResultPage - 1) * 50).Take(50))
+{
+    var item = record.Evidence;
+    var target = EmailMessages.DirectTarget(item) ?? EmailMessages.SearchTargets(item).FirstOrDefault();
+    if (target is null && record.Email.Recipients.FirstOrDefault(address => InvestigationSearch.ValidationError(address, InvestigationKind.Email, EmailSearchField.Recipient) is null) is { } recipient)
+        target = new EmailSearchTarget(nameof(EmailSearchField.Recipient), recipient);
+<article class="phishing-record">
+<div class="phishing-record-heading collapse-heading"><div><span class="phishing-kind">@record.Provider / @record.Category</span><h3>@(record.Email.Subject ?? record.Signal)</h3></div><time data-cache-time datetime="@item.Timestamp?.ToString("O")">@(item.Timestamp?.ToString("u") ?? "Time not reported")</time></div>
+<p>@record.Signal</p>
+<dl class="phishing-facts"><div><dt>Reported reason</dt><dd>@record.Reason</dd></div><div><dt>Provider verdict / status</dt><dd>@record.Verdict</dd></div><div><dt>Reported by</dt><dd>@(record.Reporter ?? "Not recorded")</dd></div><div><dt>Sender</dt><dd>@(record.Email.Senders.Length == 0 ? "Not recorded" : string.Join(", ", record.Email.Senders))</dd></div><div><dt>Recipients</dt><dd>@(record.Email.Recipients.Length == 0 ? "Not recorded" : string.Join(", ", record.Email.Recipients))</dd></div></dl>
+@if (target is not null)
+{
+<form method="post" asp-page="/Index" asp-route-kind="email" class="phishing-email-action"><input type="hidden" name="Query.Kind" value="Email" /><input type="hidden" name="Query.EmailField" value="@target.Field" /><input type="hidden" name="Query.Account" value="@target.Value" /><input type="hidden" name="Query.Hours" value="0" /><input type="hidden" name="Query.Start" value="@result.Start.ToString("O")" /><input type="hidden" name="Query.End" value="@result.End.ToString("O")" /><button type="submit" class="secondary-button">Investigate email</button><small>Search by @(target.Field is "NetworkMessageId" or "InternetMessageId" ? "message ID" : target.Field) within this time range.</small></form>
+}
+<details class="phishing-original"><summary>Evidence details and original record</summary><p>Source: @(item.Source == "microsoft_graph_email" ? "Microsoft Graph / Defender" : "Adlumin") · @item.Id</p><dl class="phishing-facts">@foreach (var fact in item.Facts) { <div><dt>@fact.Label</dt><dd>@fact.Value</dd></div> }</dl><pre>@System.Text.Json.JsonSerializer.Serialize(item.Raw, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })</pre></details>
+</article>
+}
+@if (Model.Pages > 1 && Model.Saved is not null)
+{
+<nav class="phishing-pagination" aria-label="Phishing result pages">@if (Model.ResultPage > 1) { <a class="secondary-button" asp-page="/Phishing" asp-route-investigation="@Model.Saved.Id" asp-route-provider="@Model.Provider" asp-route-category="@Model.Category" asp-route-resultPage="@(Model.ResultPage - 1)">Previous</a> }<span>Page @Model.ResultPage of @Model.Pages</span>@if (Model.ResultPage < Model.Pages) { <a class="secondary-button" asp-page="/Phishing" asp-route-investigation="@Model.Saved.Id" asp-route-provider="@Model.Provider" asp-route-category="@Model.Category" asp-route-resultPage="@(Model.ResultPage + 1)">Next</a> }</nav>
+}
+</section>
+}
+else
+{
+<section class="panel phishing-coverage"><div class="panel-heading collapse-heading"><h2>Start a phishing investigation</h2></div><p>Choose a time range, then select Find phishing records. You can filter the results by Microsoft or Google and separate user reports, provider detections and other records.</p><p>Google results depend on Gmail and Alert Center events reaching Adlumin. Microsoft verdicts also use the configured Graph connection.</p></section>
+}

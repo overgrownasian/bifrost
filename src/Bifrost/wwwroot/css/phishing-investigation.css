@@ -1,0 +1,26 @@
+.phishing-page .search-form{grid-template-columns:minmax(180px,1fr) auto;max-width:760px;margin-left:auto}
+.phishing-intro{color:var(--muted);line-height:1.6}
+.phishing-coverage,.phishing-results{margin-top:18px;padding:20px}
+.phishing-coverage p,.phishing-original p{font-size:13px;line-height:1.6;color:var(--muted);max-width:100ch}
+.phishing-table-wrap{overflow-x:auto}
+.phishing-coverage table{border-collapse:collapse;width:100%;text-align:left;margin:12px 0}
+.phishing-coverage th,.phishing-coverage td{padding:12px;border-bottom:1px solid var(--line)}
+.phishing-coverage td a{display:inline-block;min-width:40px;padding:5px;color:var(--cyan);font-size:20px}
+.phishing-filters{display:flex;gap:14px;align-items:end;flex-wrap:wrap;margin:14px 0 24px}
+.phishing-filters label{display:block;font-size:12px;margin-bottom:6px;color:var(--muted)}
+.phishing-filters select{min-width:180px;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px}
+.phishing-record{padding:20px 0;border-top:1px solid var(--line)}
+.phishing-record-heading{display:flex;justify-content:space-between;gap:20px;align-items:start}
+.phishing-record h3{margin:7px 0;font-size:16px;overflow-wrap:anywhere}
+.phishing-kind,.phishing-record time{font-size:12px;color:var(--muted)}
+.phishing-record>p{font-size:13px}
+.phishing-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
+.phishing-facts dt{font-size:11px;color:var(--muted);margin-bottom:5px}
+.phishing-facts dd{margin:0;font-size:13px;overflow-wrap:anywhere;line-height:1.5}
+.phishing-email-action{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.phishing-email-action small{color:var(--muted)}
+.phishing-original{margin-top:16px;font-size:12px}
+.phishing-original pre{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:#071621}
+.phishing-empty{padding:20px;color:var(--muted)}
+.phishing-pagination{display:flex;gap:20px;justify-content:center;align-items:center;margin-top:20px}
+@media(max-width:700px){.phishing-facts{grid-template-columns:1fr}.phishing-record-heading{display:block}.phishing-page .search-form{margin-left:0}.phishing-coverage,.phishing-results{padding:14px}}

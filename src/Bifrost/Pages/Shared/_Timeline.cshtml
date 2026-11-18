@@ -1,4 +1,10 @@
 @model Bifrost.Models.InvestigationResult
+<div class="timeline-selection" id="timeline-selection" hidden>
+<label><input type="checkbox" id="select-timeline-page" /> Select this page</label>
+<span id="timeline-selection-status" role="status" aria-live="polite">No events selected</span>
+<button type="button" class="text-button" id="clear-timeline-selection" disabled>Clear selection</button>
+<button type="button" class="secondary-button" id="save-timeline-selection" disabled>Add to case</button>
+</div>
 <div class="event-list" id="event-list">
 @foreach (var item in Model.Events.Take(100))
 {

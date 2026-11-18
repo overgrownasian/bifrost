@@ -1,0 +1,18 @@
+.collapse-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.collapse-heading-generated{justify-content:space-between}
+.collapse-heading>:is(h1,h2,h3,h4,h5,h6){min-width:0;overflow-wrap:anywhere;flex:1}
+.collapse-heading>div{min-width:0}
+.collapse-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;margin-left:auto;padding:0;width:32px;height:32px;border:0;border-radius:4px;background:transparent;color:var(--muted,#4d606b);cursor:pointer}
+.collapse-toggle>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.collapse-toggle:before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-top:-3px}
+.collapse-toggle[aria-expanded=false]:before{transform:rotate(225deg);margin-top:3px}
+.collapse-toggle:hover{color:var(--cyan,#075979);border-color:currentColor}
+.collapse-toggle:focus-visible{outline:2px solid var(--cyan,#075979);outline-offset:3px}
+.collapsible-section .collapse-heading-generated{margin-bottom:10px}
+.collapsible-section .collapse-heading-generated>:is(h1,h2,h3,h4,h5,h6){margin-bottom:0}
+.dialog-section-heading{font:500 17px/1.4 var(--heading,"Segoe UI",sans-serif);margin:18px 0 12px}
+.locker-case-row>div:first-child{flex:1;min-width:0}
+.locker-excluded>.collapse-heading-generated>h3{color:var(--muted)}
+@media screen{.collapse-content-hidden{display:none!important}.collapsible-section.is-collapsed{min-height:0!important;height:auto;align-self:start}.is-collapsed>.collapse-heading-generated{margin-bottom:0}}
+@media(max-width:600px){.collapse-heading{gap:8px;flex-wrap:wrap}.collapse-heading-generated{flex-wrap:nowrap}.collapse-toggle{width:36px;height:36px}}
+@media print{.collapse-toggle{display:none!important}}

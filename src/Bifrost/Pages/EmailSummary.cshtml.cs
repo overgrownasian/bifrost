@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bifrost.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class EmailSummaryModel(InvestigationCache cache, GraphEmailSummaryService graph, AccessMode access) : PageModel
+public sealed class EmailSummaryModel(InvestigationCache cache, AdluminEmailSummaryService adlumin, GraphEmailSummaryService graph, AccessMode access) : PageModel
 {
     [BindProperty, Required, StringLength(32, MinimumLength = 32)] public string Investigation { get; set; } = "";
     [BindProperty, Required, StringLength(64, MinimumLength = 64)] public string Message { get; set; } = "";
@@ -23,9 +23,13 @@ public sealed class EmailSummaryModel(InvestigationCache cache, GraphEmailSummar
         var summary = Refresh ? null : cache.GetEmailSummary(User, Investigation, Message);
         if (summary is null)
         {
-            summary = await graph.LoadAsync(message, saved.Result, cancellationToken);
+            summary = await adlumin.LoadAsync(message, saved.Result, cancellationToken);
+            summary = await graph.EnrichLinksAsync(message, saved.Result, summary, cancellationToken);
             cache.SaveEmailSummary(User, Investigation, Message, summary);
         }
-        return Partial("_EmailSummary", summary);
+        var partial = Partial("_EmailSummary", summary);
+        partial.ViewData["EmailLinkStart"] = saved.Result.Start;
+        partial.ViewData["EmailLinkEnd"] = saved.Result.End;
+        return partial;
     }
 }

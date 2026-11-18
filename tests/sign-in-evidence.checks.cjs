@@ -15,6 +15,32 @@ function event(id, source, changes = {}) {
 }
 const adlumin = event("adlumin-1", "endpoint_data", { severity: "informational", devices: ["WS-01"] });
 const graph = event("graph:1", "microsoft_graph");
+check("a Graph primary cannot hide authentication details from an original Adlumin record", () => {
+    const detail = "Password: Failed — Incorrect password";
+    const detailed = { ...adlumin, facts: [{ label: "Authentication", value: detail }], summary: "Authentication: " + detail + ". Blocked by Conditional Access" };
+    const primary = { ...graph, summary: "Authentication: Method not reported. Error 53003: Blocked by Conditional Access" };
+    const before = JSON.stringify([detailed, primary]);
+    const [row] = merge([detailed, primary]);
+    assert(row.summary.startsWith("Authentication (other original logs): " + detail));
+    assert(row.summary.includes("Blocked by Conditional Access"));
+    assert.equal(row.sourceRecords[0], primary);
+    assert.equal(row.sourceRecords[1], detailed);
+    assert.equal(JSON.stringify([detailed, primary]), before);
+    assert.equal(merge([row])[0].summary, row.summary);
+});
+check("identical authentication detail is shown once while different outcomes remain visible", () => {
+    const auth = value => ({ facts: [{ label: "Authentication", value }], summary: "Authentication: " + value });
+    const detail = "Password: Failed — Incorrect password";
+    const [identical] = merge([{ ...adlumin, ...auth(detail) }, { ...graph, ...auth(detail) }]);
+    assert.equal(identical.summary, "Authentication: " + detail);
+    const [different] = merge([{ ...adlumin, ...auth(detail) }, { ...graph, ...auth("Password: Succeeded") }]);
+    assert(different.summary.includes(detail)); assert(different.summary.includes("Password: Succeeded"));
+    assert(different.summary.includes("other original logs"));
+    const [unknown] = merge([{ ...adlumin, ...auth("Method not reported (reported code 16)") }, { ...graph, ...auth(detail) }]);
+    assert.equal(unknown.summary, "Authentication: " + detail);
+    const [unnamed] = merge([{ ...adlumin, ...auth("Method not reported: Failed — Incorrect password") }, graph]);
+    assert(unnamed.summary.includes("Failed — Incorrect password"));
+});
 check("matching sign-in becomes one event with both unchanged source records", () => {
     const before = JSON.stringify([adlumin, graph]);
     const result = merge([adlumin, graph]);

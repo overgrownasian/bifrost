@@ -22,7 +22,12 @@
             const severityOrder = ["unknown", "informational", "low", "medium", "high", "critical"];
             const severity = group.reduce((value, event) => severityOrder.indexOf(event.severity) > severityOrder.indexOf(value) ? event.severity : value, "unknown");
             const isDetection = group.some(event => event.isDetection);
+            const authentication = event => event.facts?.find(fact => fact.label === "Authentication")?.value;
+            const otherAuthentication = unique(group.filter(event => event !== primary).map(authentication)
+                .filter(value => value && value !== authentication(primary) && value !== "Method not reported" && !value.startsWith("Method not reported (reported code ")));
+            const summary = otherAuthentication.length ? "Authentication (other original logs): " + otherAuthentication.join("; ") + ". " + (primary.summary || "") : primary.summary;
             merged.push({ ...primary, severity, isDetection, kindLabel: isDetection ? "Detection" : primary.kindLabel,
+                summary,
                 outsideSourceIps: unique(group.flatMap(event => event.outsideSourceIps || [])),
                 outsideAuthenticationIps: unique(group.flatMap(event => event.outsideAuthenticationIps || [])),
                 ips: unique(group.flatMap(event => event.ips)), devices: unique(group.flatMap(event => event.devices)),

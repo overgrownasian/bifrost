@@ -6,9 +6,9 @@ internal static class UserBehaviorChecks
 {
     public static void Run(Action<bool, string> check)
     {
-        SecurityEvent Microsoft(string operation, string workload, object? status = null, string? actor = "alex@example.com") =>
+        SecurityEvent Microsoft(string operation, string workload, object? status = null, string? actor = "alex@example.com", string? itemType = null) =>
             EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "office365_events", Operation = operation,
-                Workload = workload, ResultStatus = status, UserId = actor, MailboxOwnerUPN = "owner@example.com", Id = "native-id" }), "endpoint_data", new());
+                Workload = workload, ResultStatus = status, UserId = actor, ItemType = itemType, MailboxOwnerUPN = "owner@example.com", Id = "native-id" }), "endpoint_data", new());
         check(new[] { "Send", "SendAs", "SendOnBehalf" }.All(op => Microsoft(op, "Exchange", "Succeeded").BehaviorCategories.Single() == "email-sent"),
             "behavior counts Exchange send operations, including delegated sends, by the reported actor");
         check(new[] { "MailItemsAccessed", "Create", "TIMailData" }.All(op => Microsoft(op, "Exchange").BehaviorCategories.Count == 0) &&
@@ -19,6 +19,22 @@ internal static class UserBehaviorChecks
             "explicit failed, partial and unknown outcomes cannot inflate completed behavior counts");
         check(Microsoft("FileDownloaded", "SharePoint").BehaviorCategories.Single() == "file-downloaded",
             "a reported file operation without a result field remains recorded audit evidence");
+        check(new[] { "SharePoint", "OneDrive" }.All(workload => new[] { "FileAccessed", "FileAccessedExtended", "FilePreviewed" }
+            .All(operation => Microsoft(operation, workload).BehaviorCategories.Single() == "file-opened")),
+            "file opens includes recorded Microsoft access, continued access and previews for both cloud file workloads");
+        check(new[] { "PageViewed", "PagePrefetched", "PageViewedExtended", "FileDownloaded", "FileSyncDownloadedFull", "FileModified", "SharingSet" }
+            .All(operation => !Microsoft(operation, "OneDrive").BehaviorCategories.Contains("file-opened")) &&
+            Microsoft("FileAccessed", "Exchange").BehaviorCategories.Count == 0 &&
+            Microsoft("FileAccessed", "OneDrive", "Failed").BehaviorCategories.Count == 0 &&
+            new[] { "Folder", "List", "Site" }.All(type => Microsoft("FileAccessed", "SharePoint", itemType: type).BehaviorCategories.Count == 0),
+            "file opens excludes unrelated operations, site pages, explicit failures and non-file items");
+        check(Microsoft("FileAccessedExtended", "OneDrive").Title == "File access continued" &&
+            Microsoft("FilePreviewed", "SharePoint").Interpretation!.Contains("do not prove"),
+            "continued access is labeled separately and Microsoft preview evidence does not claim a person read the document");
+        var untitledAccess = EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "office365_events", Operation = "FileAccessed",
+            Workload = "OneDrive", UserId = "alex@example.com", ObjectId = "https://example.com/files/plan.docx" }), "endpoint_data", new());
+        check(untitledAccess.Title.Contains("https://example.com/files/plan.docx") && FileEvidence.Read(untitledAccess).Single().File.Name == "plan.docx",
+            "Microsoft access without SourceFileName retains its reported document location in the timeline and file pivot");
         check(new[] { "SharingSet", "SharingInvitationCreated", "AnonymousLinkCreated", "SecureLinkCreated", "CompanyLinkCreated", "AddedToSecureLink" }
             .All(op => Microsoft(op, "SharePoint").BehaviorCategories.Single() == "sharing") &&
             new[] { "SharingRevoked", "AnonymousLinkUsed", "SharingInvitationAccepted", "AnonymousLinkRemoved" }
@@ -61,6 +77,22 @@ internal static class UserBehaviorChecks
             "multi-event Google records count once per behavior category and retain precise native identity");
         check(Google(DriveEvent("download", Param("primary_event", false)), DriveEvent("delete", Param("doc_type", "folder"))).BehaviorCategories.Count == 0,
             "Google side effects and known folder operations do not become file actions");
+        var viewed = Google(DriveEvent("view", Param("primary_event", true), Param("doc_type", "document"), Param("doc_title", "Project plan"), Param("doc_id", "plan-id")));
+        check(viewed.BehaviorCategories.Single() == "file-opened" && viewed.Title == "Drive file viewed: Project plan" &&
+            viewed.Account == "alex@example.com" && FileEvidence.Read(viewed).Single().File.DocumentId == "plan-id",
+            "Google Docs views identify the actual document and actor for the file investigation action");
+        var previewed = Google(DriveEvent("preview", Param("doc_title", "Budget.xlsx"), Param("doc_id", "budget-id")));
+        check(previewed.BehaviorCategories.Single() == "file-opened" && previewed.Title == "Drive file previewed: Budget.xlsx" &&
+            FileEvidence.Read(previewed).Single().Category == "access" && FileEvidence.Category("FileAccessedExtended") == "access",
+            "Google previews and continued Microsoft access retain access categorization when investigating the file");
+        check(Google(DriveEvent("view", Param("primary_event", false)), DriveEvent("preview", Param("doc_type", "folder")),
+            DriveEvent("view", Param("doc_type", "shared_drive")), DriveEvent("view", Param("event_result", "failure")),
+            DriveEvent("preview", Param("event_result", "unknown"))).BehaviorCategories.Count == 0 &&
+            !Google(DriveEvent("download"), DriveEvent("edit")).BehaviorCategories.Contains("file-opened"),
+            "Google file opens excludes side effects, folders, failed or unknown outcomes and download or edit inferences");
+        check(Google(DriveEvent("view", Param("doc_id", "untitled-id"))).Title.Contains("untitled-id") &&
+            Google(DriveEvent("view", Param("doc_title", "Plan")), DriveEvent("preview", Param("doc_title", "Budget"))).Summary.Contains("previewed: Budget"),
+            "missing titles retain document IDs and multi-event summaries name the viewed documents");
         check(Google(DriveEvent("change_user_access", Param("old_value", "none"), Param("new_value", "can_view"))).BehaviorCategories.Single() == "sharing" &&
             Google(DriveEvent("change_user_access", Param("old_value", "can_edit"), Param("new_value", "none"))).BehaviorCategories.Count == 0 &&
             Google(DriveEvent("change_user_access", Param("new_value", "can_view"))).BehaviorCategories.Count == 0,
@@ -68,7 +100,7 @@ internal static class UserBehaviorChecks
         check(Google(DriveEvent("change_document_visibility", Param("visibility_change", "external"))).BehaviorCategories.Single() == "sharing" &&
             Google(DriveEvent("change_document_visibility", Param("visibility_change", "internal"))).BehaviorCategories.Count == 0,
             "Google visibility counts expansion to external sharing rather than restriction");
-        check(Google(Enumerable.Repeat(DriveEvent("view"), 12).Append(DriveEvent("download")).ToArray()).BehaviorCategories.Single() == "file-downloaded",
+        check(Google(Enumerable.Repeat(DriveEvent("unmapped_event"), 12).Append(DriveEvent("view")).ToArray()).BehaviorCategories.Single() == "file-opened",
             "behavior classification reads all native events even beyond the inspector's fact display limit");
         SecurityEvent Login(string name) => EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { event_type = "google_workspace",
             actor = new { email = "alex@example.com" }, id = new { applicationName = "login", customerId = "customer", uniqueQualifier = "12345678901234567890", time = "2026-11-12T12:00:00Z" },

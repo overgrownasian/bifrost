@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bifrost collapse checks</title>
+<link rel="stylesheet" href="/css/collapsible-sections.css">
+<script src="/js/collapsible-sections.js" defer></script><script src="/checks.js" defer></script>
+</head><body>
+<h1>Bifrost collapse checks</h1><p id="check-status" role="status">Running…</p><ol id="check-results"></ol>
+<section id="parent"><div class="section-heading"><h2 id="parent-title">Parent evidence</h2><span>12 records</span><a id="header-action" href="#parent-title">Header action</a></div>
+<form id="fixture-form"><section id="child"><h3 id="child-title">Nested evidence</h3>
+<label for="required-input">Required value</label><input id="required-input" required><p id="evidence">Original evidence</p><p id="provider-hidden" hidden>Unavailable data</p>
+</section></form>
+<details id="native"><summary>Existing disclosure</summary><section id="native-child"><h3>Native child</h3><input id="native-input" required></section></details>
+<section id="unavailable" hidden><h3>Unavailable provider</h3><p>Hidden provider data</p></section>
+</section>
+<article id="case-row" class="panel"><div><h2>Case title</h2><p id="owner">Case owner</p></div><div id="case-count">12 records</div></article>
+<section id="excluded" data-no-collapse><h2>Always available</h2><p>Notice</p></section>
+<div id="dynamic"></div>
+</body></html>

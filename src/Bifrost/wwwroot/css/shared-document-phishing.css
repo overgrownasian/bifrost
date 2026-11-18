@@ -1,0 +1,23 @@
+.phishing-page{max-width:1240px}
+.phishing-heading{margin-bottom:24px}
+.phishing-heading h1{font:500 30px/1.2 var(--heading);margin:0 0 10px}
+.phishing-page p{max-width:78ch;line-height:1.6;color:var(--muted);font-size:13px}
+.phishing-page h2{font:500 20px/1.3 var(--heading);margin:0 0 12px}
+.phishing-scope{padding:22px;background:var(--raised);border:1px solid var(--line);border-radius:6px}
+.phishing-page label{display:block;font-size:12px;margin-bottom:7px}
+.phishing-page input:not([type=hidden]),.phishing-page select{width:100%;min-height:42px;padding:9px 12px}
+.phishing-account{max-width:520px}
+.phishing-account p,.phishing-mail-fields p{font-size:12px;margin:6px 0 0}
+.phishing-page .custom-time-range{margin-top:18px}
+.phishing-steps{list-style:none;counter-reset:phishing-step;padding:0;margin:12px 0 0}
+.phishing-steps>li{counter-increment:phishing-step;position:relative;padding:26px 0 26px 48px;border-bottom:1px solid var(--line)}
+.phishing-steps>li:before{content:counter(phishing-step);position:absolute;left:0;top:27px;font:500 24px/1 var(--heading);color:var(--cyan)}
+.phishing-steps>li>input{max-width:760px}
+.phishing-mail-fields{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;max-width:760px;margin:18px 0}
+.phishing-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.phishing-page .phishing-boundary{font-size:12px;border-left:2px solid var(--amber);padding-left:12px;margin:16px 0 0}
+.phishing-page .secondary-button,.phishing-page .quiet-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;text-decoration:none;white-space:normal;text-align:left}
+.phishing-page button:disabled{opacity:.5;cursor:not-allowed}
+.phishing-page .phishing-coverage{font-size:12px;margin-top:22px}
+.phishing-page #phishing-error{margin:16px 0}
+@media(max-width:600px){.phishing-heading h1{font-size:25px}.phishing-scope{padding:16px}.phishing-steps>li{padding-left:32px}.phishing-mail-fields{grid-template-columns:minmax(0,1fr)}.phishing-actions{align-items:stretch;flex-direction:column}}

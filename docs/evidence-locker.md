@@ -6,12 +6,19 @@ Source connections remain read-only; case changes are local to Bifrost.
 
 ## Investigator workflow
 
-1. Open an investigation, select a record, and choose **Save to case** in the event
-   inspector. The same action is available in expanded Graph sign-in and Safe Links
-   evidence. Choose an existing open case or create a private case in the dialog.
+1. Open an investigation and check the events to preserve in its timeline. Use
+   **Select this page** for the visible page, then **Add to case**. Selections persist
+   while paging and filtering; the count identifies selections not on the current
+   page. **Clear selection** clears the whole selection. For a single event,
+   **Save to case** remains available in its inspector and expanded Graph evidence.
+   Choose an existing open case or create a private case in the dialog.
 2. Add an optional investigator note and save. A merged sign-in saves all its
    underlying source records. An exact repeated original from the same source is
-   kept once within a case; saving it again does not overwrite its note.
+   kept once within a case; saving it again does not overwrite its note. A batch
+   supports up to 100 original source records, including all originals behind merged
+   events. The optional note applies to each new record. Saves are atomic: an
+   unavailable original or a capacity error adds none of the batch. Selection resets
+   when leaving or refreshing the investigation; saved case evidence remains durable.
 3. Open **Evidence locker** in the sidebar. The case's **Evidence timeline** shows
    saved records oldest first, using local times with time-zone labels. Records
    without a reported event time appear last. E1, E2, etc. are stable references

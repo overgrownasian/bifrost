@@ -48,7 +48,7 @@ public static class GoogleWorkspaceNormalizer
             string? Param(string key) => ParameterText(current, key);
             var loginType = Param("login_type");
             var eventTitle = ActionTitle(application, name, loginType);
-            var target = Param("doc_title") ?? (application == "admin" ? Param("USER_EMAIL") ?? Param("GROUP_EMAIL") :
+            var target = Param("doc_title") ?? (application == "drive" ? Param("doc_id") : application == "admin" ? Param("USER_EMAIL") ?? Param("GROUP_EMAIL") :
                 application == "token" ? Param("app_name") : null);
             if (target is not null) eventTitle += ": " + target;
             EventFact("Event name", name); EventFact("Event type", type);
@@ -76,6 +76,7 @@ public static class GoogleWorkspaceNormalizer
                 EventFact("Previous permission", Param("old_value")); EventFact("New permission", Param("new_value"));
             }
             EventFact("Primary event (reported)", Bool(Parameter(current, "primary_event")));
+            EventFact("Reported result", Param("event_result"));
             EventFact("Resource IDs", ScalarList(EventNormalizer.Field(current, "resourceIds")));
             if (events.Length == 1)
             {
@@ -99,7 +100,8 @@ public static class GoogleWorkspaceNormalizer
         if (events.Length > 1)
         {
             title = $"Google Workspace activity: {events.Length} events";
-            summary = string.Join("; ", events.Take(3).Select(e => ActionTitle(application, EventNormalizer.First(e, ["name"]) ?? "unknown_event", ParameterText(e, "login_type")))) +
+            summary = string.Join("; ", events.Take(3).Select(e => ActionTitle(application, EventNormalizer.First(e, ["name"]) ?? "unknown_event", ParameterText(e, "login_type")) +
+                ((ParameterText(e, "doc_title") ?? ParameterText(e, "doc_id")) is { } document ? ": " + document : ""))) +
                 (events.Length > 3 ? $"; {events.Length - 3} more events" : "");
             interpretation = "This Google Reports activity contains multiple events. Each numbered event has its own outcome and parameters; there is no combined sign-in result. The original record retains every event.";
         }
@@ -150,6 +152,11 @@ public static class GoogleWorkspaceNormalizer
             ParameterText(current, "new_value") is "can_comment" or "can_edit" or "can_respond" or "can_view" or "can_view_published" or "organizer" or "owner") return "sharing";
         if (name == "change_document_visibility" && ParameterText(current, "visibility_change") == "external") return "sharing";
         if (ParameterText(current, "doc_type") is "folder" or "shared_drive") return null;
+        if (name is "view" or "preview")
+        {
+            var result = ParameterText(current, "event_result")?.Trim().ToLowerInvariant();
+            return string.IsNullOrEmpty(result) || result is "success" or "succeeded" or "true" or "0" ? "file-opened" : null;
+        }
         return name switch
         {
             "delete" or "trash" => "file-deleted", "download" => "file-downloaded",
@@ -197,7 +204,7 @@ public static class GoogleWorkspaceNormalizer
         (_, "login_failure") => loginType == "reauth" ? "Google reauthorization failed" : "Google sign-in failed",
         (_, "login_challenge") => "Google sign-in challenge", (_, "login_verification") => "Google sign-in verification",
         (_, "logout") => "Google sign-out",
-        ("drive", "view") => "Drive file viewed", ("drive", "edit") => "Drive file edited", ("drive", "download") => "Drive file downloaded",
+        ("drive", "view") => "Drive file viewed", ("drive", "preview") => "Drive file previewed", ("drive", "edit") => "Drive file edited", ("drive", "download") => "Drive file downloaded",
         ("drive", "create") => "Drive file created", ("drive", "upload") => "Drive file uploaded", ("drive", "delete") => "Drive file deleted",
         ("drive", "trash") => "Drive file trashed", ("drive", "untrash") => "Drive file restored", ("drive", "rename") => "Drive file renamed",
         ("drive", "move") => "Drive file moved", ("drive", "copy") => "Drive file copied", ("drive", "print") => "Drive file printed",
