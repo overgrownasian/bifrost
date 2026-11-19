@@ -29,6 +29,10 @@ if (builder.Environment.IsDevelopment())
 var access = AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
 var storage = ServerStorage.FromConfiguration(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton(new UserViewPreferences(Path.Combine(
+    builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,
+    "user-views"), access));
 builder.Services.AddSingleton(new ManagedIpBlocklist(Path.Combine(
     builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,

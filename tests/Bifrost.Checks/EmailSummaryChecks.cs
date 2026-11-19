@@ -200,19 +200,19 @@ internal static class EmailSummaryChecks
         check(recipient.Events.Count == 1 && recipientSearch.Queries.Single().Contains("RecipientEmailAddress =~ \"alex@example.com\"") &&
             !recipientSearch.Queries.Single().Contains("where SenderFromAddress"), "recipient discovery uses the recipient field rather than sender or actor text");
         var phrase = "Port \"update\" | take 1";
-        using var subjectSearch = new Stub(Token(), Json(new { results = new[] { EmailRow(subject: phrase), EmailRow(subject: "Port update") } }));
+        using var subjectSearch = new Stub(Token(), Json(new { results = new[] { EmailRow(subject: phrase.ToUpperInvariant()), EmailRow(subject: "Re: " + phrase), EmailRow(subject: phrase + " today"), EmailRow(subject: "Port update") } }));
         var subject = await Service(subjectSearch).SearchAsync(phrase, EmailSearchField.Subject, End.AddDays(-1), End, default);
-        check(subject.Events.Count == 1 && subjectSearch.Queries.Single().Contains("Subject contains " + JsonSerializer.Serialize(phrase)),
-            "subject discovery treats punctuation and query-looking text as a quoted literal and verifies the full phrase locally");
+        check(subject.Events.Count == 1 && subjectSearch.Queries.Single().Contains("Subject =~ " + JsonSerializer.Serialize(phrase)),
+            "subject discovery quotes literal input and requires the complete subject ignoring case, excluding prefixes and suffixes");
         var namePhrase = "Casey \"Sender\" | take 1";
         object NamedRow(string name, string subjectText) => new { Timestamp = End.AddMinutes(-5), SenderDisplayName = name,
             SenderFromAddress = "sender@example.net", Subject = subjectText, NetworkMessageId = "named-message" };
-        using var nameSearch = new Stub(Token(), Json(new { results = new[] { NamedRow("Dr. " + namePhrase, "Invoice"), NamedRow("Other", namePhrase) } }));
+        using var nameSearch = new Stub(Token(), Json(new { results = new[] { NamedRow(namePhrase.ToUpperInvariant(), "Invoice"), NamedRow("Dr. " + namePhrase, "Invoice"), NamedRow(namePhrase + " (Team)", "Invoice"), NamedRow("Other", namePhrase) } }));
         var byName = await Service(nameSearch).SearchAsync(namePhrase, EmailSearchField.SenderDisplayName, End.AddDays(-1), End, default);
-        check(byName.Events.Count == 1 && nameSearch.Queries.Single().Contains("SenderDisplayName contains " + JsonSerializer.Serialize(namePhrase)) &&
+        check(byName.Events.Count == 1 && nameSearch.Queries.Single().Contains("SenderDisplayName =~ " + JsonSerializer.Serialize(namePhrase)) &&
             nameSearch.Queries.Single().Contains("SenderFromAddress, SenderDisplayName, SenderMailFromAddress") &&
-            byName.Events[0].Facts.Any(fact => fact.Label == "Sender display name" && fact.Value == "Dr. " + namePhrase),
-            "Defender display-name search quotes literal input, returns name evidence and locally excludes subject-only matches");
+            byName.Events[0].Facts.Any(fact => fact.Label == "Sender display name" && fact.Value == namePhrase.ToUpperInvariant()),
+            "Defender display-name search quotes literal input and requires the complete name ignoring case, excluding partial and subject-only matches");
         using var bounds = new Stub(Token(), Json(new { results = new[] { EmailRow(time: End.AddDays(-2)), EmailRow() } }));
         check((await Service(bounds).SearchAsync("sender@example.net", EmailSearchField.SenderOrRecipient, End.AddDays(-1), End, default)).Events.Count == 1 &&
             bounds.Queries.Single().Contains("or RecipientEmailAddress =~"), "combined address discovery includes both roles and rejects out-of-window results");

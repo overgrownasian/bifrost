@@ -16,10 +16,17 @@ Adlumin; Defender phishing verdicts also use Microsoft Graph. See the
 [shared-document guide](docs/shared-document-phishing.md) remains available at its existing URL.
 
 Panels and titled subsections have independent **Collapse / Expand** controls,
-including dynamically loaded evidence and dialog results. They start expanded;
-collapsing preserves inputs and loaded records. Invalid fields and evidence links
+including dynamically loaded evidence and dialog results. Most start expanded;
+native disclosures such as Sign-in logs keep their initial defaults. Collapsing preserves inputs and loaded records. Invalid fields and evidence links
 reveal their section, and printing includes collapsed content. See the
 [collapse behavior and coverage](docs/collapsible-sections.md).
+
+Choose **Customize view** to rearrange investigation panels with their drag handles,
+resize them from the lower-right corner, and set collapsed or expanded defaults for
+panels and nested disclosures. **Done** returns to investigation controls; ordinary
+collapse clicks do not overwrite your defaults. **Reset to default** resets the current
+view. Preferences are private to the signed-in investigator, saved on the server,
+and restored across browsers and restarts. See [customizing views](docs/customizing-views.md).
 
 For component versions, transitive packages, server requirements and CVE maintenance,
 see the [dependency inventory](docs/dependency-inventory.md) and its
@@ -31,7 +38,7 @@ see the [dependency inventory](docs/dependency-inventory.md) and its
 | Device | Reported hostname, including a short name matching a fully qualified hostname. |
 | IP | One IPv4 or IPv6 address, matched exactly across source, destination and endpoint evidence. |
 | URL | Case-insensitive text contained in a web request or clicked URL, with associated users and recorded outcomes. |
-| Email | Find messages by sender address, recipient address or a phrase in the subject, then select a message to investigate. |
+| Email | Find messages by sender address, complete sender display name, recipient address or complete subject, then select a message to investigate. |
 | File | Exact filename, full path, file ID, or reported MD5/SHA-1/SHA-256 hash. |
 
 Routes are `/investigate/user`, `/investigate/device`, `/investigate/ip`,
@@ -40,9 +47,10 @@ the existing investigator role and antiforgery protection. Mobile navigation
 expands under **Investigations and connections**.
 
 Email Investigation starts with a message list: choose **Sender email address**,
-**Sender display name contains**, **Recipient** or **Subject contains**, enter the
-known value and choose **Find emails**. Addresses match exactly, ignoring case;
-subjects and reported sender names match a literal substring, ignoring case.
+**Sender display name (exact)**, **Recipient** or **Subject (exact)**, enter the
+known value and choose **Find emails**. Addresses, subjects and reported sender
+names match the complete value, ignoring capitalization. Include punctuation and
+subject prefixes such as `Re:`; partial words or phrases do not match.
 Names come from explicit sender-name fields or structured/parsed From headers,
 never from an actor or recipient name. Missing names cannot match; sender-address,
 recipient or subject searches can find records that omit display names. A single
@@ -57,10 +65,11 @@ Graph uses literal field filters, verifies returned rows locally, and caps resul
 Adlumin requests first search a safe token from the reported email value on configured
 `endpoint_data`/`complete_endpoint_data` feeds. Integration identity and the full
 search value are verified locally; unrelated providers are excluded even when the
-shared endpoint returns them. Name/subject contains searches then check bounded
-`office365_events` and `google_workspace` pages for partial-word matches missed by
-Adlumin's token search. Targeted matches are retained if these broader scans hit a
-limit. The Adlumin portion excludes firewall, detections and other endpoint feeds.
+shared endpoint returns them. Exact name/subject searches use this targeted pass
+without scanning all integration activity for partial-word coverage. Only a value
+with no safe search token (such as `AND OR NOT`) falls back to bounded
+`office365_events` and `google_workspace` scans, still verifying the full value.
+The Adlumin portion excludes firewall, detections and other endpoint feeds.
 There is no unfiltered fallback. Coverage warnings remain explicit. Records for the
 same message are grouped across Graph and Adlumin without dropping source evidence;
 selected Microsoft messages can then retrieve link evidence through Graph.
@@ -119,7 +128,7 @@ with an explanation; the reported value remains intact.
 
 Sender display names appear as clickable boxes beneath **Reported Senders** in the
 selected email's connected evidence. Clicking a name asks for confirmation, then
-starts a **Sender display name contains** email investigation with that literal
+starts a **Sender display name (exact)** email investigation with that literal
 name and the original time range. Cancel keeps the current evidence open. The cards
 also work after a summary refresh; names remain reported evidence, not verified identities.
 
@@ -260,7 +269,7 @@ event IDs so unavailable data does not appear as a confirmed zero or count twice
 Device and file queries send a plain alphanumeric prefilter token, then verify
 the complete value locally. Email searches retrieve the reported value first, then
 enforce the Microsoft/Google integration restriction and compare email fields locally.
-Contains searches also run bounded integration scans for partial-word coverage. IPv6 searches scan the bounded time window
+Email integration scans are only needed when the value has no safe token. IPv6 searches scan the bounded time window
 without a text prefilter so equivalent address spellings can match; busy tenants
 may need a shorter lookback. Query operators are not sent from those search inputs.
 

@@ -24,7 +24,7 @@
 <h2>Who received the sharing notification?</h2>
 <p>Find the original message. Inspect its recipients, delivery outcome and message ID; record the document link and the person named as sharing it.</p>
 <div class="phishing-mail-fields">
-<div><label for="phishing-mail-field">Search by</label><select id="phishing-mail-field"><option value="Recipient">Recipient</option><option value="Sender">Sender email address</option><option value="SenderDisplayName">Sender display name contains</option><option value="Subject">Subject contains</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
+<div><label for="phishing-mail-field">Search by</label><select id="phishing-mail-field"><option value="Recipient">Recipient</option><option value="Sender">Sender email address</option><option value="SenderDisplayName">Sender display name (exact)</option><option value="Subject">Subject (exact)</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
 <div><label for="phishing-mail-value">Message search value</label><input id="phishing-mail-value" maxlength="1024" autocomplete="off" spellcheck="false" aria-describedby="phishing-mail-help" /><p id="phishing-mail-help">For Recipient, leave this blank to use the reported account above.</p></div>
 </div>
 <button type="submit" class="secondary-button" data-step="email" data-action="@Url.Page("/Index", new { kind = "email" })" disabled>Find notification emails</button>

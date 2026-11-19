@@ -12,7 +12,7 @@
 <partial name="_CustomTimeRange" model="@(new TimeRangeFields("investigation", Model.Query.Start, Model.Query.End))" />
 <div asp-validation-summary="All" class="validation-summary" role="alert"></div>
 </form></div>
-<p class="phishing-intro">Investigate messages reported by users, phishing detected by Microsoft Defender or Google, and related submissions and review records.</p>
+<p class="phishing-intro">Investigate messages reported as phishing, phishing detected by Microsoft Defender or Google, and related phishing submissions and review records.</p>
 @if (Model.Notice is { } notice) { <p class="notice" role="status">@notice</p> }
 @if (Model.IsDemo) { <div class="notice demo-notice"><strong>Demo data</strong><span>Fictional phishing records. No live systems are connected.</span></div> }
 @if (Model.Saved is { } saved)
@@ -30,7 +30,7 @@
 { <td><a asp-page="/Phishing" asp-route-investigation="@Model.Saved?.Id" asp-route-provider="@provider" asp-route-category="@category" aria-label="@provider @category">@Model.Records.Count(record => record.Provider == provider && record.Category == category)</a></td> }</tr>
 }
 </tbody></table></div>
-<p>Counts are evidence records, not unique emails. A report is a suspicion, not a phishing verdict. Reports without a recorded reason are labeled in the results.</p>
+<p>Counts are evidence records, not unique emails. User reports require an explicit phishing reason; spam, not-spam and unknown report reasons are excluded. A phishing report remains visible if the provider later clears the message. Provider detections and phishing review records are listed separately.</p>
 <details><summary>Source coverage and limits</summary><p>Microsoft reports and submission reviews come from Adlumin. Defender detections combine Microsoft Graph email verdicts with alerts in Adlumin. Google reports and detections require Gmail or Alert Center records in the Google Workspace integration in Adlumin.</p><p>Zero results means no matching records were returned; it does not confirm that no phishing occurred. Provider retention, ingestion and query limits apply. Review any incomplete-evidence messages above.</p><p>Sources: @string.Join("; ", result.SearchSources). @result.RecordsScanned records examined.</p></details>
 </section>
 <section class="panel phishing-results"><div class="panel-heading collapse-heading"><h2>Phishing records</h2><span>@Model.Filtered.Count matching records</span></div>

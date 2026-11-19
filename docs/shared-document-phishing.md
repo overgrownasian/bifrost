@@ -8,7 +8,7 @@ then return with newly discovered indicators. The workflow never visits a
 submitted link.
 
 1. Find the sharing notification by recipient, sender address, sender display name,
-   subject or message ID. Display names use a case-insensitive contains search;
+   subject or message ID. Display names and subjects match the complete text, ignoring capitalization;
    compare the returned addresses because names can be impersonated.
    Keep the mail sender, document owner and reported sharing actor separate.
 2. Paste a Google document URL or ID. Search file history for reported sharing

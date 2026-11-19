@@ -1,0 +1,7 @@
+@model string
+<div id="view-customization" class="view-customization" data-scope="@Model" data-endpoint="@Url.Page("/ViewPreferences")" data-no-collapse hidden>
+<div class="view-customization-actions"><button type="button" id="customize-view" class="secondary-button" aria-pressed="false" disabled>Customize view</button><button type="button" id="reset-view" class="text-button" hidden>Reset to default</button></div>
+<p id="view-customization-help" hidden>Drag handles to move panels and corners to resize. Arrow keys on handles also work. Expand or collapse sections to set their defaults. Changes save to your account.</p>
+<span id="view-save-status" role="status" aria-live="polite"></span><button type="button" id="retry-view-save" class="text-button" hidden>Retry</button>
+<form method="post" asp-page="/ViewPreferences" id="view-preferences-token" hidden></form>
+</div>

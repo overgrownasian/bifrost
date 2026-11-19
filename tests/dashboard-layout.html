@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bifrost layout checks</title>
+<link rel="stylesheet" href="/css/site.css"><link rel="stylesheet" href="/css/collapsible-sections.css"><link rel="stylesheet" href="/css/dashboard-layout.css">
+<script src="/layout-fixture.js"></script><script src="/js/view-preferences.js" defer></script><script src="/js/collapsible-sections.js" defer></script><script src="/js/dashboard-layout.js" defer></script><script src="/layout-checks.js" defer></script>
+</head><body><main style="max-width:1240px;margin:auto;padding:20px">
+<div id="view-customization" class="view-customization" data-scope="/Index:User" data-endpoint="/ViewPreferences" data-no-collapse hidden>
+<button id="customize-view" disabled>Customize view</button><button id="reset-view" hidden>Reset to default</button><p id="view-customization-help" hidden>Customize panels</p><span id="view-save-status" role="status"></span><button id="retry-view-save" hidden>Retry</button><form id="view-preferences-token" hidden><input name="__RequestVerificationToken" value="fixture-token"></form></div>
+<div id="investigation-dashboard"><div class="visualizations">
+<section id="connected" class="panel" data-dashboard-widget="connected-evidence"><div class="section-heading"><h2 id="relationships-title">Connected evidence</h2></div><p id="original-evidence">Original evidence</p><input id="retained-input" value="Keep me"><section id="nested-section"><h3 id="nested-title">Nested evidence</h3><p>Nested evidence body</p></section><p id="hidden-evidence" hidden>Provider-hidden evidence</p></section>
+<section id="behavior" class="panel" data-dashboard-widget="user-behavior"><div class="section-heading"><h2 id="behavior-title">User behavior</h2></div><p>Actions</p></section></div>
+<details id="user-sign-in-logs" class="panel" data-dashboard-widget="sign-in-logs"><summary class="section-heading"><h2>Sign-in logs</h2></summary><input id="native-input" value="Existing log"></details>
+<div class="evidence-workbench"><section id="timeline" class="panel" data-dashboard-widget="timeline"><div class="section-heading"><h2 id="timeline-title">Investigation timeline</h2></div><button id="evidence-action">Inspect original evidence</button></section><aside id="inspector" class="inspector panel" data-dashboard-widget="inspector"><div class="section-heading"><h2 id="inspector-title">Event inspector</h2></div><p>Selected evidence</p></aside></div></div>
+<div data-no-collapse><h1>Layout checks</h1><p id="check-status" role="status">Running…</p><ol id="check-results"></ol></div>
+</main></body></html>

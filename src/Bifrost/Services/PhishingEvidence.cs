@@ -34,13 +34,15 @@ public static class PhishingEvidence
         {
             var operation = Text("Operation", "ActionType");
             if (operation == "AttackSimUserSubmission") return null;
-            var verdict = Text("RescanResult.RescanVerdict", "Verdict", "ThreatTypes", "DeliveryMessageInfo.FinalFilterVerdict");
+            var verdict = Text("RescanResult.RescanVerdict", "RescanVerdict", "Verdict", "ThreatTypes", "DeliveryMessageInfo.FinalFilterVerdict");
             if (operation is "UserSubmission" or "UserSubmissionTriage" or "CustomSubmission" or "AdminSubmissionSubmitted" or "AdminSubmissionTriage")
             {
                 if (Text("SubmissionContentType") is { } content && !content.Equals("Mail", StringComparison.OrdinalIgnoreCase)) return null;
-                var reason = Text("SubmissionReason", "ReportedReason", "ReportType");
-                // Numeric SubmissionType is not a documented phishing verdict. Preserve unknown report reasons.
+                var reason = Text("SubmissionReason", "ReportedReason", "ReportType") ?? roots.SelectMany(root =>
+                    new[] { "SubmissionReason", "ReportedReason", "ReportType" }.SelectMany(name => NamedValues(EventNormalizer.Field(root, "ExtendedProperties"), name))).FirstOrDefault();
+                // A provider verdict and numeric SubmissionType do not establish what the user reported.
                 if (reason is not null && !IsPhish(reason)) return null;
+                if (reason is null && (operation is "UserSubmission" or "CustomSubmission" || verdict is null || !IsPhish(verdict))) return null;
                 var category = operation == "UserSubmission" ? Reports : Other;
                 var signal = operation switch {
                     "UserSubmission" => "User report to Microsoft", "CustomSubmission" => "Report to organization mailbox",
@@ -67,7 +69,7 @@ public static class PhishingEvidence
 
         // Alert Center types are distinct from arbitrary subject/body text in Google audit records.
         var alertType = Text("type", "alertType", "alert.type");
-        if (alertType is "User reported phishing" or "Suspicious message reported" or "Phishing reclassification" or "Phishing message detected post-delivery" or "Gmail potential employee spoofing")
+        if (alertType is "User reported phishing" or "Phishing reclassification" or "Phishing message detected post-delivery" or "Gmail potential employee spoofing")
         {
             var messages = roots.SelectMany(root => new[] { "data.messages", "messages" }.Select(path => EventNormalizer.Field(root, path)))
                 .Where(value => value.ValueKind == JsonValueKind.Array).SelectMany(value => value.EnumerateArray()).ToArray();
@@ -76,9 +78,8 @@ public static class PhishingEvidence
                     Subject = string.Join("; ", messages.Select(message => EventNormalizer.First(message, ["subjectText"])).OfType<string>().Distinct()) is { Length: > 0 } subjects ? subjects : email.Subject,
                     Recipients = email.Recipients.Concat(messages.Select(message => EventNormalizer.First(message, ["recipient"])).OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
                 };
-            var report = alertType is "User reported phishing" or "Suspicious message reported";
-            return Result(report ? Reports : Detections, alertType,
-                alertType == "Suspicious message reported" ? "Suspicious message; phishing not confirmed" : alertType,
+            var report = alertType == "User reported phishing";
+            return Result(report ? Reports : Detections, alertType, alertType,
                 Text("data.systemActionType", "systemActionType"), Text("actor.email", "reporter", "reporterEmail"));
         }
         foreach (var root in roots)
@@ -92,7 +93,9 @@ public static class PhishingEvidence
                     return Result(name == "phishing_reclassification" ? Detections : Reports, name.Replace('_', ' '), "Phishing", reporter: Text("actor.email"));
                 // Gmail delivery events encode their subtype and classification in nested named parameters.
                 var types = NamedValues(entry, "mail_event_type").ToArray();
-                var classification = NamedValues(entry, "spam_classification").Concat(NamedValues(entry, "classification_reason")).FirstOrDefault(IsPhish);
+                var classifications = NamedValues(entry, "spam_classification").ToArray();
+                // A reason cannot override an explicit not-spam classification.
+                var classification = (classifications.Length > 0 ? classifications : NamedValues(entry, "classification_reason")).FirstOrDefault(IsPhish);
                 if (classification is not null && types.Any(type => type is "2" or "3" or "4" or "5"))
                     return Result(types.Contains("3") ? Reports : Detections, types.Contains("3") ? "Gmail user report" : "Gmail phishing classification",
                         classification, classification, types.Contains("3") ? Text("actor.email") : null);

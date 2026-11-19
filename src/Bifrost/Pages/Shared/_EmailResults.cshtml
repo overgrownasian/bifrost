@@ -3,7 +3,9 @@
 <div class="section-heading"><h2 id="email-results-title">Emails <span class="count">@Model.Messages.Count</span></h2><span>@Model.Result!.Events.Count evidence @(Model.Result.Events.Count == 1 ? "record" : "records")</span></div>
 <p class="email-scope">@(Model.Result.IsDemo ? "Sample data" : string.Join(" / ", Model.Result.SearchSources)). Select a message to investigate its evidence. Results cover this search and time window. Mail-access events are excluded.</p>
 @if (Model.Query.EmailField == EmailSearchField.SenderDisplayName)
-{ <p class="email-scope">Matches reported sender names, ignoring case. Names can be impersonated; compare the sender addresses and original records. Records without sender display names cannot match. Search by sender email address, recipient or subject to include records without names.</p> }
+{ <p class="email-scope">Matches the complete reported sender name, ignoring capitalization. Names can be impersonated; compare the sender addresses and original records. Records without sender display names cannot match. Search by sender email address, recipient or subject to include records without names.</p> }
+@if (Model.Query.EmailField == EmailSearchField.Subject)
+{ <p class="email-scope">Matches the complete subject, including punctuation and prefixes such as Re:, ignoring capitalization.</p> }
 @if (Model.Saved is null)
 {
 <form method="post" asp-page="/Index" asp-route-kind="email" id="email-selection-fallback">

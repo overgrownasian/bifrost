@@ -14,9 +14,9 @@ section's contents independently of its parent.
         Existing content and controls
       Another section                   ∧
 
-Review: retain existing panel boundaries, grids and visual hierarchy. No new
-dashboard layout or animations. Sections start expanded. Existing native details
-keep their original defaults and behavior.
+Review: retain existing panel boundaries and visual hierarchy. Sections start
+expanded and native details keep their original defaults unless the investigator
+saves a different default through [Customize view](customizing-views.md).
 
 ## Scope and behavior
 
@@ -32,7 +32,8 @@ The main investigation search and investigation summary remain expanded without 
 - Sections loaded later receive the same controls. Stable section IDs retain
   their state when an asynchronous fragment replaces them on the same page.
 - No evidence or section titles are written to browser storage. A page reload
-  starts expanded.
+  restores the investigator's saved defaults from the server. Ordinary collapse
+  clicks remain temporary; only clicks during Customize view update the defaults.
 - Invalid form controls and links to a section reveal their collapsed ancestors.
   Selecting a timeline event reveals its inspector.
 - Collapse hiding applies only on screen. Printed reports include every section

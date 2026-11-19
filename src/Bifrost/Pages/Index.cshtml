@@ -10,7 +10,7 @@
 <input type="hidden" asp-for="Query.Kind" />
 @if (Model.Type.Kind == InvestigationKind.Email)
 {
-<div class="search-period"><label for="email-search-field">Search by</label><select asp-for="Query.EmailField" id="email-search-field"><option value="SenderOrRecipient">Sender or recipient</option><option value="Sender">Sender email address</option><option value="SenderDisplayName">Sender display name contains</option><option value="Recipient">Recipient</option><option value="Subject">Subject contains</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
+<div class="search-period"><label for="email-search-field">Search by</label><select asp-for="Query.EmailField" id="email-search-field"><option value="SenderOrRecipient">Sender or recipient</option><option value="Sender">Sender email address</option><option value="SenderDisplayName">Sender display name (exact)</option><option value="Recipient">Recipient</option><option value="Subject">Subject (exact)</option><option value="NetworkMessageId">Network message ID</option><option value="InternetMessageId">Internet message ID</option></select></div>
 }
 <div class="search-account"><label asp-for="Query.Account">@Model.Type.InputLabel</label><div class="input-wrap"><span aria-hidden="true">⌕</span><input asp-for="Query.Account" autocomplete="off" spellcheck="false" placeholder="@Model.Type.Placeholder" required maxlength="@(Model.Type.Kind is InvestigationKind.Email or InvestigationKind.File or InvestigationKind.URL ? 1024 : 254)" /></div></div>
 <div class="search-period"><label for="investigation-hours">Time range</label><select asp-for="Query.Hours" id="investigation-hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="0" disabled>Custom range…</option></select></div>
@@ -81,10 +81,11 @@ else { <span class="warning-text">Blocklist unavailable</span> }
 <div id="investigated-ip-reputation"></div></section>
 }
 <div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a></div>
+<div id="investigation-dashboard">
 <div class="visualizations @(Model.Type.Kind == InvestigationKind.Email ? "email-visualizations" : "")" hidden="@(result.Events.Count == 0)">
 @if (Model.Type.Kind is not (InvestigationKind.Email or InvestigationKind.File))
 {
-<section class="relationships panel" aria-labelledby="relationships-title">
+<section class="relationships panel" aria-labelledby="relationships-title" data-dashboard-widget="connected-evidence">
 <div class="section-heading"><h2 id="relationships-title">Connected evidence</h2><span>Co-occurrence in matching records</span></div>
 <div id="relationship-graph" class="relationship-graph" data-investigation-kind="@Model.Type.Slug"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="@(Model.Type.Kind is InvestigationKind.IP or InvestigationKind.URL or InvestigationKind.Device ? "user-nodes" : "device-nodes")"></div><button type="button" class="subject-node" id="subject-node" aria-label="Show all relationships"><span class="subject-glyph" aria-hidden="true">◇</span><strong>@Model.Type.SubjectLabel</strong><small>@(Model.SelectedMessage?.Subject ?? result.Account)</small></button><div class="node-column" id="@(Model.Type.Kind == InvestigationKind.IP ? "device-nodes" : "ip-nodes")"></div></div>
 <div class="graph-caption"><span>@if(Model.Type.Kind is InvestigationKind.IP or InvestigationKind.URL or InvestigationKind.Device){<span><i class="legend-dot user"></i>User/account </span>}@if(Model.Type.Kind is not (InvestigationKind.URL or InvestigationKind.Device)){<span><i class="legend-dot device"></i>Device </span>}<i class="legend-dot ip"></i>IP address <span id="reputation-graph-legend" hidden><i class="legend-dot reputation"></i>IP list match</span></span><span>@(Model.Type.Kind == InvestigationKind.Device ? "Select a user to investigate or an IP to filter events" : "Select a node to filter events")</span></div>
@@ -93,7 +94,7 @@ else { <span class="warning-text">Blocklist unavailable</span> }
 }
 @if (Model.Type.Kind == InvestigationKind.User)
 {
-<section class="behavior panel" aria-labelledby="behavior-title">
+<section class="behavior panel" aria-labelledby="behavior-title" data-dashboard-widget="user-behavior">
 <div class="section-heading"><h2 id="behavior-title">User behavior</h2><span class="@(result.Warnings.Count > 0 ? "warning-text" : "")">@(result.IsDemo ? "Sample evidence" : result.Warnings.Count > 0 ? "Adlumin / partial" : "Adlumin evidence")</span></div>
 <div id="behavior-actions" class="behavior-actions" role="group" aria-label="Filter timeline by user behavior"></div>
 <p id="behavior-scope" class="behavior-scope" role="status"></p>
@@ -107,7 +108,7 @@ else if (Model.Type.Kind == InvestigationKind.URL)
 }
 else if (Model.Type.Kind != InvestigationKind.File)
 {
-<section class="activity panel" aria-labelledby="activity-title">
+<section class="activity panel" aria-labelledby="activity-title" data-dashboard-widget="activity">
 <div class="section-heading"><h2 id="activity-title">Activity over time</h2><span data-time-zone>UTC</span></div>
 <div class="chart-legend"><span><i class="legend-dot ip"></i>Other activity</span><span><i class="legend-dot detection"></i>Detections</span></div>
 <svg id="activity-chart" viewBox="0 0 400 150" role="group" aria-label="Activity in 12 time intervals. Select a bar to filter the timeline."></svg>
@@ -121,7 +122,7 @@ else if (Model.Type.Kind != InvestigationKind.File)
 <partial name="_UserSignInLogs" model="result" />
 }
 <div class="evidence-workbench">
-<section class="timeline panel" aria-labelledby="timeline-title">
+<section class="timeline panel" aria-labelledby="timeline-title" data-dashboard-widget="timeline">
 <div class="section-heading"><h2 id="timeline-title">Investigation timeline <span class="count" id="visible-count">@result.Events.Count</span></h2><span>Newest first / <span data-time-zone>UTC</span></span></div>
 <div class="timeline-controls"><div class="segmented" aria-label="Record type"><button type="button" class="active" data-kind="all" aria-pressed="true">All records</button><button type="button" data-kind="activity" aria-pressed="false">Activity</button><button type="button" data-kind="detections" aria-pressed="false">Detections</button>@if (result.Events.Any(e => e.IsSnapshot)) { <button type="button" data-kind="snapshots" aria-pressed="false">Device status</button> }</div><label class="sr-only" for="source-filter">Filter by product or feed</label><select id="source-filter"><option value="">All sources</option>@if (result.Events.Any(e => e.Provider is not null)) { <optgroup label="Products">@foreach (var provider in result.Events.Select(e => e.Provider).Where(p => p is not null).Distinct()) { <option value="provider:@provider">@provider</option> }</optgroup> }<optgroup label="Adlumin feeds">@foreach (var source in result.Events.Select(e => e.Source).Distinct()) { <option value="@source">@source.Replace("_", " ")</option> }</optgroup></select></div>
 @if (result.Events.Count(e => e.IsSnapshot) is var snapshots && snapshots > 0)
@@ -134,6 +135,7 @@ else if (Model.Type.Kind != InvestigationKind.File)
 <div class="timeline-foot"><span id="timeline-status" role="status">@(result.Warnings.Count > 0 ? "Partial results. Review the notices above." : "Returned evidence shown.")</span><span id="records-scanned">@result.RecordsScanned @(result.SearchSources.Count == 1 ? result.SearchSources[0] : "source") records scanned</span></div>
 </section>
 <partial name="_EventInspector" />
+</div>
 </div>
 <partial name="_IpInvestigationDialog" model="result" />
 @if (Model.Type.Kind == InvestigationKind.Device)

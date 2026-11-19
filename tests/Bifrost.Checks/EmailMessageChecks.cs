@@ -43,8 +43,9 @@ internal static class EmailMessageChecks
         check(Match("SENDER@example.net", EmailSearchField.Sender) && !Match("sender@example.net", EmailSearchField.Recipient) &&
             Match("hidden@example.com", EmailSearchField.Recipient) && !Match("alex@example.com", EmailSearchField.Sender) &&
             !Match("delegate@example.net", EmailSearchField.SenderOrRecipient), "sender and recipient searches match exact addresses without conflating the actor");
-        check(Match("review: q4 &", EmailSearchField.Subject) && !Match("Q4 & missing", EmailSearchField.Subject) &&
-            !Match("Invoice", EmailSearchField.SenderOrRecipient), "subject search matches a case-insensitive phrase only in the subject");
+        check(Match("invoice REVIEW: q4 & budget", EmailSearchField.Subject) && !Match("review: q4 &", EmailSearchField.Subject) &&
+            !Match("Re: Invoice review: Q4 & budget", EmailSearchField.Subject) && !Match("Invoice review Q4 & budget", EmailSearchField.Subject) &&
+            !Match("Invoice", EmailSearchField.SenderOrRecipient), "subject search requires the complete subject and punctuation, ignoring case");
         var named = Event(new { _source = new { message_raw = JsonSerializer.Serialize(new {
             Subject = "Different subject", SenderDisplayName = "Dr. Casey Sender", SenderFromAddress = "mail@example.net",
             From = new { EmailAddress = new { Address = "mail@example.net", Name = "Casey Sender" } },
@@ -53,11 +54,13 @@ internal static class EmailMessageChecks
         }) } });
         var namedRecord = EmailMessages.Read(named);
         check(namedRecord.SenderDisplayNames.SequenceEqual(["Dr. Casey Sender", "Casey Sender"]) &&
-            EmailMessages.Matches(namedRecord, "sey sen", EmailSearchField.SenderDisplayName) &&
+            EmailMessages.Matches(namedRecord, "cAsEy SeNdEr", EmailSearchField.SenderDisplayName) &&
+            !EmailMessages.Matches(namedRecord, "sey sen", EmailSearchField.SenderDisplayName) &&
+            !EmailMessages.Matches(namedRecord, "Sender", EmailSearchField.SenderDisplayName) &&
             !EmailMessages.Matches(namedRecord, "mail@example.net", EmailSearchField.SenderDisplayName) &&
             !EmailMessages.Matches(namedRecord, "Unrelated", EmailSearchField.SenderDisplayName) &&
             !EmailMessages.Matches(namedRecord, "Different", EmailSearchField.SenderDisplayName),
-            "sender display-name contains search reads explicit and structured From names without matching addresses, subjects, recipients or actors");
+            "sender display-name search requires a complete explicit or From name, ignoring case, without matching partial names or other fields");
         check(EmailMessages.Read(related with { RelatedEmail = JsonSerializer.SerializeToElement(new { SenderDisplayName = "Related Sender" }) })
                 .SenderDisplayNames.SequenceEqual(["Related Sender"]) &&
             EmailMessages.SearchTargets(named).Contains(new("SenderDisplayName", "Casey Sender")) &&
@@ -67,8 +70,8 @@ internal static class EmailMessageChecks
         check(InvestigationSearch.ValidationError("O'Brien | take 1", InvestigationKind.Email, EmailSearchField.SenderDisplayName) is null &&
             InvestigationSearch.ValidationError("李 明", InvestigationKind.Email, EmailSearchField.SenderDisplayName) is null &&
             new[] { "***", "line\nbreak", new string('x', 255) }.All(value => InvestigationSearch.ValidationError(value, InvestigationKind.Email, EmailSearchField.SenderDisplayName) is not null) &&
-            InvestigationSearch.ProviderQuery("sey Sen", InvestigationKind.Email, EmailSearchField.SenderDisplayName) == "sey",
-            "display-name validation accepts literal names and derives a safe token for targeted retrieval before broader contains coverage");
+            InvestigationSearch.ProviderQuery("Casey Sender", InvestigationKind.Email, EmailSearchField.SenderDisplayName) == "Sender",
+            "display-name validation accepts literal names and derives a safe token for targeted exact matching");
         check(InvestigationSearch.ValidationError("Invoice: (Q4) OR *", InvestigationKind.Email, EmailSearchField.Subject) is null &&
             InvestigationSearch.ProviderQuery("Invoice: (Q4) OR *", InvestigationKind.Email, EmailSearchField.Subject) == "Invoice" &&
             InvestigationSearch.ProviderQuery("AND OR NOT", InvestigationKind.Email, EmailSearchField.Subject) is null,
@@ -110,16 +113,16 @@ internal static class EmailMessageChecks
         using var client = new HttpClient(handler) { BaseAddress = new("https://api.adlumin.com/v1/") };
         var service = new AdluminService(client, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }));
         var result = await service.SearchAsync("Invoice review", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.Subject);
-        check(result.Events.Count == 1 && result.RecordsScanned == 9 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "google_workspace",
-            "Adlumin subject search requests integrations and checks source identity and the complete phrase locally");
+        check(result.Events.Count == 1 && result.RecordsScanned == 3 && QueryHelpers.ParseQuery(handler.Url!.Query)["query"] == "Invoice",
+            "Adlumin subject search targets one token and checks source identity and the complete subject locally");
         var nameHandler = new QueryHandler(JsonSerializer.Serialize(new { total_records = 2, data = new[] {
             new { event_type = "office365_events", Id = "sender-name", SenderDisplayName = "Casey Sender", Subject = "Other", timewritten = end.AddMinutes(-5) },
             new { event_type = "office365_events", Id = "subject-only", SenderDisplayName = "Other", Subject = "Casey Sender", timewritten = end.AddMinutes(-5) } } }));
         using var nameClient = new HttpClient(nameHandler) { BaseAddress = new("https://api.adlumin.com/v1/") };
         var nameResult = await new AdluminService(nameClient, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"] }))
-            .SearchAsync("SEY SEN", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
-        check(nameResult.Events.Count == 1 && nameResult.RecordsScanned == 6 && QueryHelpers.ParseQuery(nameHandler.Url!.Query)["query"] == "google_workspace",
-            "Adlumin display-name discovery checks partial names within integration-scoped results and omits unrelated subjects");
+            .SearchAsync("CASEY SENDER", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
+        check(nameResult.Events.Count == 1 && nameResult.RecordsScanned == 2 && QueryHelpers.ParseQuery(nameHandler.Url!.Query)["query"] == "SENDER",
+            "Adlumin display-name discovery checks complete names within integration-scoped results and omits unrelated subjects");
     }
     public static async Task Routes(InvestigationCache cache, ClaimsPrincipal owner, string networkVersion,
         Func<string, Task<HttpResponseMessage>> get, Action<bool, string> check)

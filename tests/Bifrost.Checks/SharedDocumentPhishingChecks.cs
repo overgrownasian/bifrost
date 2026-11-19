@@ -17,7 +17,7 @@ internal static class SharedDocumentPhishingChecks
             html.Contains("data-action=\"/investigate/file\"") && html.Contains("data-action=\"/investigate/url\"") &&
             html.Contains("data-action=\"/investigate/email\"") && html.Contains("data-action=\"/investigate/user\""),
             "phishing workflow route takes precedence over generic investigation routes and renders all six search actions");
-        check(html.Contains("value=\"SenderDisplayName\"") && html.Contains("Sender display name contains"),
+        check(html.Contains("value=\"SenderDisplayName\"") && html.Contains("Sender display name (exact)"),
             "shared-document phishing supports starting from the reported sender display name");
         check(response.Headers.CacheControl?.NoStore == true && html.Contains("name=\"__RequestVerificationToken\"") &&
             html.Contains("name=\"Query.Start\"") && html.Contains("name=\"Query.End\"") &&

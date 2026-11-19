@@ -43,8 +43,8 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             var filter = field switch {
                 EmailSearchField.NetworkMessageId => $"NetworkMessageId =~ {literal}",
                 EmailSearchField.InternetMessageId => $"InternetMessageId == {literal}",
-                EmailSearchField.Subject => $"Subject contains {literal}",
-                EmailSearchField.SenderDisplayName => $"SenderDisplayName contains {literal}",
+                EmailSearchField.Subject => $"Subject =~ {literal}",
+                EmailSearchField.SenderDisplayName => $"SenderDisplayName =~ {literal}",
                 EmailSearchField.Sender => sender,
                 EmailSearchField.Recipient => $"RecipientEmailAddress =~ {literal}",
                 _ => $"({sender}) or RecipientEmailAddress =~ {literal}" };

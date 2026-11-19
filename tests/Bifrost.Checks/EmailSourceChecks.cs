@@ -11,34 +11,31 @@ internal static class EmailSourceChecks
     public static async Task Run(Action<bool, string> check)
     {
         var end = DateTimeOffset.UtcNow;
-        object Row(string integration, string id, string name = "Casey Sender") => new {
+        object Row(string integration, string id, string name = "Casey Sender", string subject = "Review") => new {
             event_type = integration, Id = id, timewritten = end.AddMinutes(-5), SenderDisplayName = name,
-            SenderFromAddress = "sender@example.net", RecipientEmailAddress = id + "@example.com", Subject = "Review",
+            SenderFromAddress = "sender@example.net", RecipientEmailAddress = id + "@example.com", Subject = subject,
             NetworkMessageId = MessageId, Urls = new[] { "https://example.net/document" }
         };
         var rows = new[] { Row("office365_events", "microsoft"), Row("google_workspace", "google"),
             Row("unrelated", "endpoint"), Row("office365_events", "unmatched", "Other") };
         foreach (var mode in new[] { "Scroll", "Page" })
         {
-            using var handler = new Handler(request => {
-                var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)[mode == "Scroll" ? "query" : "search"].ToString();
-                return query == "sey" ? new { data = Array.Empty<object>(), total_records = 0 } : new { data = rows, total_records = rows.Length };
-            });
+            using var handler = new Handler(_ => new { data = rows, total_records = rows.Length });
             using var client = new HttpClient(handler) { BaseAddress = new("https://api.adlumin.com/v1/") };
             var options = Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", PaginationMode = mode,
                 Endpoints = ["firewall", "detections", "endpoint_data", "network_data", "device_data"] });
             var service = new AdluminService(client, options);
-            var result = await service.SearchAsync("sey sen", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
+            var result = await service.SearchAsync("Casey Sender", end.AddHours(-1), end, default, InvestigationKind.Email, EmailSearchField.SenderDisplayName);
             var queryKey = mode == "Scroll" ? "query" : "search";
-            check(handler.Requests.Count == 3 && handler.Requests.All(uri => uri.AbsolutePath == "/v1/endpoint_data") &&
-                handler.Requests.Select(uri => QueryHelpers.ParseQuery(uri.Query)[queryKey].ToString()).SequenceEqual(["sey", "office365_events", "google_workspace"]),
-                mode + " email requests search the reported value before bounded integration coverage, never firewall, detections or unfiltered endpoint scans");
+            check(handler.Requests.Count == 1 && handler.Requests.All(uri => uri.AbsolutePath == "/v1/endpoint_data") &&
+                handler.Requests.Select(uri => QueryHelpers.ParseQuery(uri.Query)[queryKey].ToString()).SequenceEqual(["Sender"]),
+                mode + " exact email requests use a targeted token without scanning entire integrations or unrelated feeds");
             check(result.Events.Count == 2 && result.Events.All(item => EmailMessages.AdluminIntegration(item) is not null) &&
                 result.Events.Select(item => EmailMessages.Read(item).Recipients.Single()).Order().SequenceEqual(["google@example.com", "microsoft@example.com"]),
                 mode + " email results enforce integration identity and literal name matching even when the provider returns unrelated rows");
             var summary = await new AdluminEmailSummaryService(service, options, new(false)).LoadAsync(EmailMessages.Group(result.Events).Single(), result, default);
             check(summary.Recipients.Length == 3 && summary.Links.Select(link => link.Url).Distinct().Single() == "https://example.net/document" &&
-                handler.Requests.Count == 4 && handler.Requests.All(uri => uri.Host == "api.adlumin.com"),
+                handler.Requests.Count == 2 && handler.Requests.All(uri => uri.Host == "api.adlumin.com"),
                 mode + " message summary retrieves all ingested recipients and URLs by the exact message ID without a direct Graph request");
         }
         using var unavailable = new Handler(_ => throw new Exception("Unexpected request"));
@@ -58,17 +55,21 @@ internal static class EmailSourceChecks
         {
             using var busy = new Handler(request => {
                 var query = QueryHelpers.ParseQuery(request.RequestUri!.Query)["query"].ToString();
-                return query is "Sender" or "Review"
-                    ? new { data = new[] { Row("office365_events", "targeted"), Row("agents", "unrelated") }, total_records = 2, scroll_id = "" }
+                return query == "MyChart"
+                    ? new { data = new[] {
+                        Row("office365_events", "targeted", "MyChart Health Gift", "MyChart Health Gift"),
+                        Row("google_workspace", "prefix", "The MyChart Health Gift", "Re: MyChart Health Gift"),
+                        Row("office365_events", "suffix", "MyChart Health Gift Team", "MyChart Health Gift today"),
+                        Row("agents", "unrelated", "MyChart Health Gift", "MyChart Health Gift") }, total_records = 4, scroll_id = "" }
                     : new { data = new[] { Row("office365_events", "noise", "Other") }, total_records = 1_200_000, scroll_id = "busy-feed" };
             });
             using var busyClient = new HttpClient(busy) { BaseAddress = new("https://api.adlumin.com/v1/") };
             var found = await new AdluminService(busyClient, Options.Create(new AdluminOptions { ApiKey = "test", TenantId = "test", Endpoints = ["endpoint_data"], MaxPagesPerEndpoint = 1 }))
-                .SearchAsync(field == EmailSearchField.Subject ? "Review" : "Casey Sender", end.AddHours(-1), end, default, InvestigationKind.Email, field);
-            check(found.Events.Any(item => EmailMessages.Read(item).Recipients.Contains("targeted@example.com")) &&
-                found.Events.All(item => EmailMessages.AdluminIntegration(item) is not null) && found.Warnings.Count == 2 &&
-                QueryHelpers.ParseQuery(busy.Requests[0].Query)["query"] == (field == EmailSearchField.Subject ? "Review" : "Sender"),
-                field + " targeted email matches survive million-record integration scans reaching their page limits");
+                .SearchAsync("MyChart Health Gift", end.AddDays(-1), end, default, InvestigationKind.Email, field);
+            check(found.Events.Count == 1 && EmailMessages.Read(found.Events.Single()).Recipients.Contains("targeted@example.com") &&
+                found.Events.All(item => EmailMessages.AdluminIntegration(item) is not null) && found.Warnings.Count == 0 && busy.Requests.Count == 1 &&
+                QueryHelpers.ParseQuery(busy.Requests[0].Query)["query"] == "MyChart",
+                field + " exact MyChart Health Gift search over 24 hours excludes partial matches and avoids million-record integration scans");
         }
 
         SecurityEvent Event(object value) => EventNormalizer.Normalize(JsonSerializer.SerializeToElement(value), "endpoint_data", new());

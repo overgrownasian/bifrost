@@ -138,8 +138,8 @@ public static class EmailMessages
     public static bool Matches(EmailRecord record, string term, EmailSearchField field) => !record.IsMailAccess && (field switch {
         EmailSearchField.NetworkMessageId => Guid.TryParse(term, out var id) && string.Equals(record.NetworkId, id.ToString("D"), StringComparison.OrdinalIgnoreCase),
         EmailSearchField.InternetMessageId => string.Equals(record.InternetId, term, StringComparison.Ordinal),
-        EmailSearchField.Subject => record.Subject?.Contains(term, StringComparison.OrdinalIgnoreCase) == true,
-        EmailSearchField.SenderDisplayName => record.SenderDisplayNames.Any(name => name.Contains(term, StringComparison.OrdinalIgnoreCase)),
+        EmailSearchField.Subject => string.Equals(record.Subject, term, StringComparison.OrdinalIgnoreCase),
+        EmailSearchField.SenderDisplayName => record.SenderDisplayNames.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.Sender => record.Senders.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.Recipient => record.Recipients.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.SenderOrRecipient => record.Senders.Concat(record.Recipients).Contains(term, StringComparer.OrdinalIgnoreCase),

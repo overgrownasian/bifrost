@@ -1,6 +1,7 @@
 (() => {
     "use strict";
-    const selector = "section, article, .panel, [data-collapsible], .phishing-steps > li";
+    const selector = "section, article, details, .panel, [data-collapsible], .phishing-steps > li";
+    const preferences = window.BifrostViewPreferences;
     const headers = "header, .section-heading, .file-heading, .email-connections-heading, .blocklist-list-heading, .sign-in-section-heading, .investigation-heading, .collapse-heading";
     const records = new WeakMap(), states = new Map();
     let sequence = 0;
@@ -13,6 +14,11 @@
         return items;
     }
     function setCollapsed(record, collapsed) {
+        if (record.native) {
+            record.region.open = !collapsed;
+            if (record.key) states.set(record.key, collapsed);
+            return;
+        }
         if (collapsed && record.items.some(item => item.contains(document.activeElement))) record.button.focus();
         record.region.classList.toggle("is-collapsed", collapsed);
         for (const item of record.items) item.classList.toggle("collapse-content-hidden", collapsed);
@@ -22,8 +28,31 @@
         if (record.key) states.set(record.key, collapsed);
     }
     function enhance(region) {
-        if (region.tagName === "DETAILS" || region.closest("template, [data-no-collapse]")) return;
+        if (region.closest("template, [data-no-collapse]")) return;
         let record = records.get(region);
+        if (region.tagName === "DETAILS") {
+            if (record) return;
+            const summary = region.querySelector(":scope > summary");
+            if (!summary) return;
+            const key = preferences?.key(region, summary) || region.id;
+            const fallback = !region.open, preserve = states.has(key);
+            record = { region, key, native: true }; records.set(region, record);
+            if (preserve) setCollapsed(record, states.get(key));
+            preferences?.register(region, key, fallback, collapsed => setCollapsed(record, collapsed), preserve);
+            let userToggle = null;
+            summary.addEventListener("click", event => {
+                if (event.target.closest("button, a, input, select, textarea")) return;
+                userToggle = event;
+                if (preferences?.editing) preferences.announce("Saving your view…");
+            });
+            region.addEventListener("toggle", () => {
+                if (!userToggle) return;
+                const event = userToggle; userToggle = null;
+                if (event.defaultPrevented) return;
+                states.set(key, !region.open); preferences?.rememberCollapsed(key, !region.open);
+            });
+            return;
+        }
         if (record && region.contains(record.bar) && record.bar.contains(record.button)) {
             record.items = contents(region, record.bar);
             setCollapsed(record, region.classList.contains("is-collapsed"));
@@ -33,7 +62,8 @@
         const heading = [...region.querySelectorAll("h1, h2, h3, h4, h5, h6")]
             .find(item => item.closest(selector) === region && !item.closest("summary, .empty-state"));
         if (!heading) return;
-        const key = region.dataset.collapseKey || heading.id || region.id;
+        const key = preferences?.key(region, heading) || region.dataset.collapseKey || heading.id || region.id;
+        const fallback = region.classList.contains("is-collapsed"), preserve = states.has(key);
         const number = ++sequence;
         region.id ||= "collapse-region-" + number;
         heading.id ||= "collapse-title-" + number;
@@ -53,8 +83,12 @@
         region.classList.add("collapsible-section");
         record = { region, bar, button, action, key, items: contents(region, bar) };
         records.set(region, record);
-        setCollapsed(record, states.get(key) === true);
-        button.addEventListener("click", () => setCollapsed(record, button.getAttribute("aria-expanded") === "true"));
+        setCollapsed(record, states.get(key) ?? fallback);
+        preferences?.register(region, key, fallback, collapsed => setCollapsed(record, collapsed), preserve);
+        button.addEventListener("click", () => {
+            const collapsed = button.getAttribute("aria-expanded") === "true";
+            setCollapsed(record, collapsed); preferences?.rememberCollapsed(key, collapsed);
+        });
     }
     function init(root = document) {
         if (root.matches?.(selector)) enhance(root);

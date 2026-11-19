@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="~/css/timeline-selection.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/blocklist.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/collapsible-sections.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/dashboard-layout.css" asp-append-version="true" />
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to investigation</a>
@@ -38,17 +39,25 @@
 <a asp-page="/Connections" class="nav-link settings-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "page" : null)"><span aria-hidden="true">◇</span> Connections</a>
 <a asp-page="/Blocklist" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Blocklist" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Blocklist" ? "page" : null)"><span aria-hidden="true">⊘</span> IP blocklist</a>
 </nav></details>
-<div class="rail-note"><div class="bridge-line" aria-hidden="true"></div><p>Follow the evidence.<br />Connect the story.</p><span>Read-only source connections</span></div>
 <div class="operator"><span class="operator-avatar" aria-hidden="true">@(Access.LocalDemo ? "D" : Access.Provider == "Google" ? "G" : "E")</span><div><strong>@(Access.LocalDemo ? "Local preview" : User.Identity?.Name ?? Access.ProviderLabel)</strong><small>@(Access.LocalDemo ? "Sample data only" : Access.ProviderLabel + " authentication")</small></div></div>
 @if (!Access.LocalDemo && User.Identity?.IsAuthenticated == true)
 {
 <form method="post" asp-page="/Account" asp-page-handler="SignOut"><button class="quiet-button" type="submit">Sign out</button></form>
 }
 </aside>
-<main id="main" class="@ViewData["MainClass"]" tabindex="-1">@RenderBody()<footer class="workspace-footer"><span>BIFROST / Security investigations</span><span>Evidence first. Actions later.</span></footer></main>
+<main id="main" class="@ViewData["MainClass"]" tabindex="-1">
+@if (Access.LocalDemo || User.Identity?.IsAuthenticated == true)
+{
+    var scope = ViewContext.RouteData.Values["page"]?.ToString() ?? "/Index";
+    if (scope == "/Index") scope += ":" + (ViewData["InvestigationKind"]?.ToString() ?? "User");
+    <partial name="_ViewCustomization" model="scope" />
+}
+@RenderBody()<footer class="workspace-footer"><span>BIFROST / Security investigations</span><span>Evidence first. Actions later.</span></footer></main>
 </div>
 <script src="~/js/sign-in-evidence.js" asp-append-version="true" defer></script>
+<script src="~/js/view-preferences.js" asp-append-version="true" defer></script>
 <script src="~/js/collapsible-sections.js" asp-append-version="true" defer></script>
+<script src="~/js/dashboard-layout.js" asp-append-version="true" defer></script>
 <script src="~/js/save-evidence.js" asp-append-version="true" defer></script>
 <script src="~/js/timeline-selection.js" asp-append-version="true" defer></script>
 <script src="~/js/time-range.js" asp-append-version="true" defer></script>

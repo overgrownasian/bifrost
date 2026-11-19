@@ -76,9 +76,24 @@ let selected;
 bind({ events, account: 'alex@example.com', warnings: ['Partial evidence'] }, event => { selected = event; });
 check('table starts collapsed, renders no rows until expanded and exposes partial coverage', () => {
     assert.equal(get('user-sign-in-logs').open, false); assert.equal(get('user-sign-in-rows').children.length, 0);
+    assert.equal(get('user-sign-in-records').children.length, 0);
     assert.equal(get('user-sign-in-count').textContent, '105'); assert.match(get('user-sign-in-scope').textContent, /Partial evidence/);
     const panel = get('user-sign-in-logs'); panel.open = true; panel.handlers.toggle();
     assert.equal(get('user-sign-in-rows').children.length, 100); assert.equal(get('user-sign-in-columns').children.length, 11);
+    assert.equal(get('user-sign-in-records').children.length, 100);
+});
+check('compact records navigate to the same evidence, preserve missing values and safely render identity text', () => {
+    const record = get('user-sign-in-records').children[0].children[0]; record.handlers.click();
+    assert.equal(selected.id, 'event-104'); assert.equal(record.tag, 'button');
+    assert.match(record.children[2].textContent, /^<img src=x onerror=alert\(1\)>/);
+    assert.equal(record.children[2].children.length, 0);
+    assert.equal(record.children[0].children[0].textContent, 'Application not reported');
+    assert.equal(record.children[3].children[1].children[1].textContent, '—');
+    assert.match(record.attributes['aria-label'], /Go to sign-in timeline entry/);
+    const populated = get('user-sign-in-records').children[1].children[0];
+    assert.equal(populated.children[3].children[0].children[1].textContent, '192.0.2.12');
+    assert.equal(populated.children[3].children[3].children[1].textContent, 'Windows10 / Chrome 157');
+    assert.equal(populated.children[4].textContent, 'Error code: 0');
 });
 check('rows retain original identity for timeline navigation and render untrusted values as text', () => {
     const first = get('user-sign-in-rows').children[0]; first.handlers.click();
@@ -88,6 +103,7 @@ check('rows retain original identity for timeline navigation and render untruste
 });
 check('paging retains every result and header sorting returns to page one with correct aria-sort', () => {
     get('user-sign-in-next').handlers.click(); assert.equal(get('user-sign-in-rows').children.length, 5);
+    assert.equal(get('user-sign-in-records').children.length, 5);
     assert.match(get('user-sign-in-status').textContent, /101–105 of 105/); assert(get('user-sign-in-next').disabled);
     get('user-sign-in-rows').children[4].handlers.click(); assert.equal(selected.id, 'event-0');
     const date = get('user-sign-in-columns').children[0]; date.children[0].handlers.click();
@@ -96,5 +112,27 @@ check('paging retains every result and header sorting returns to page one with c
     get('user-sign-in-logs').open = false; get('user-sign-in-logs').handlers.toggle();
     get('user-sign-in-logs').open = true; get('user-sign-in-logs').handlers.toggle();
     assert.equal(date.attributes['aria-sort'], 'ascending');
+});
+check('compact sorting shares date order, table headers and pagination without losing records', () => {
+    const order = get('user-sign-in-direction'), sort = get('user-sign-in-sort');
+    assert.equal(sort.value, 'time'); assert.equal(order.textContent, 'Ascending ↑');
+    order.handlers.click();
+    get('user-sign-in-records').children[0].children[0].handlers.click(); assert.equal(selected.id, 'event-104');
+    assert.equal(get('user-sign-in-columns').children[0].attributes['aria-sort'], 'descending');
+    get('user-sign-in-next').handlers.click();
+    get('user-sign-in-records').children[4].children[0].handlers.click(); assert.equal(selected.id, 'event-0');
+    sort.value = 'application'; sort.handlers.change();
+    assert.equal(get('user-sign-in-columns').children[3].attributes['aria-sort'], 'ascending');
+    assert.match(get('user-sign-in-status').textContent, /1–100 of 105/);
+    assert.equal(get('user-sign-in-records').children[0].children[0].children[0].children[0].textContent, 'Focus');
+});
+check('empty or already expanded panels render the appropriate empty state without a fetch', () => {
+    nodes.clear(); get('user-sign-in-logs').open = true;
+    bind({ events: [], account: 'alex', warnings: [] }, () => {});
+    assert.equal(get('user-sign-in-compact').hidden, true); assert.equal(get('user-sign-in-scroll').hidden, true);
+    assert.equal(get('user-sign-in-empty').hidden, false); assert.equal(get('user-sign-in-status').textContent, '0 sign-ins');
+    nodes.clear(); get('user-sign-in-logs').open = true;
+    bind({ events: [sample('expanded')], account: 'alex', warnings: [] }, () => {});
+    assert.equal(get('user-sign-in-records').children.length, 1); assert.equal(get('user-sign-in-rows').children.length, 1);
 });
 console.log(checks + ' user sign-in log checks passed.');

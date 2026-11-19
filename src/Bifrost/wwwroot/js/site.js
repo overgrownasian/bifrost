@@ -19,7 +19,7 @@
                 subject ? "Invoice review" : senderName ? "Casey Sender" : emailField.value === "Recipient" ? "recipient@example.com" : "sender@example.com";
             document.querySelector('label[for="Query_Account"]').textContent = emailField.value === "NetworkMessageId" ? "Network message ID" :
                 emailField.value === "InternetMessageId" ? "Internet message ID" :
-                subject ? "Subject contains" : senderName ? "Sender display name contains" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
+                subject ? "Subject (exact)" : senderName ? "Sender display name (exact)" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
         };
         emailField.addEventListener("change", updateEmailSearch); updateEmailSearch();
     }
@@ -465,7 +465,11 @@
         if (isDeviceInvestigation && state.entity?.type === "users") state.entity = null;
         if (state.entity && !connected[state.entity.type]?.some(entity => entity.value.toLowerCase() === state.entity.value.toLowerCase())) state.entity = null;
         visualizedOutsideNetworks = state.outsideNetworks;
-        document.querySelector(".visualizations").hidden = !!fileCategories || !data.events.length;
+        const hideVisualizations = !!fileCategories || !data.events.length;
+        const visualizations = document.querySelector(".visualizations");
+        if (visualizations) visualizations.hidden = hideVisualizations;
+        document.querySelectorAll('.dashboard-widget[data-widget="connected-evidence"], .dashboard-widget[data-widget="user-behavior"], .dashboard-widget[data-widget="activity"]')
+            .forEach(widget => { widget.hidden = hideVisualizations; });
         if (document.getElementById("relationship-graph")) {
             document.getElementById("reputation-graph-legend").hidden = !window.BifrostReputation.listed(connected.ips.map(entity => entity.value), data).length;
             document.getElementById("more-entities").hidden = true;

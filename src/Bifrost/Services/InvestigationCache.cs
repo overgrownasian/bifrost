@@ -19,7 +19,7 @@ public sealed class InvestigationCache(TimeProvider clock) : IDisposable
     private const int MaxEntryBytes = 64 * 1024 * 1024;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 128 * 1024 * 1024 });
 
-    private static string? Owner(ClaimsPrincipal user)
+    internal static string? Owner(ClaimsPrincipal user)
     {
         if (user.Identity?.IsAuthenticated != true) return null;
         var subject = user.FindFirst("oid")?.Value ?? user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;

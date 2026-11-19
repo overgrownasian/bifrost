@@ -122,6 +122,7 @@ internal static class CheckRunner
         await EmailMessageChecks.Run(Check);
         await EmailSourceChecks.Run(Check);
         await PhishingChecks.Run(Check);
+        await ViewPreferenceChecks.Run(Check);
         await EmailSummaryChecks.Run(Check);
         await AuthenticationNetworkChecks.Run(Check);
         await NamedNetworkChecks.Run(Check);
@@ -356,13 +357,13 @@ internal static class CheckRunner
             return await web.SendAsync(request);
         }
         var filePost = await TypePost("file", "File", "Monthly report.pdf");
-        var emailSubjectHtml = await (await TypePost("email", "Email", "invoice review", emailField: "Subject")).Content.ReadAsStringAsync();
+        var emailSubjectHtml = await (await TypePost("email", "Email", "sample invoice review", emailField: "Subject")).Content.ReadAsStringAsync();
         Check(emailSubjectHtml.Contains("Sample invoice review") && emailSubjectHtml.Contains("id=\"email-results-title\"") &&
             !emailSubjectHtml.Contains("id=\"investigation-data\""), "subject search POST displays matching messages before an individual timeline");
-        var senderNameHtml = await (await TypePost("email", "Email", "sey SEN", emailField: "SenderDisplayName")).Content.ReadAsStringAsync();
+        var senderNameHtml = await (await TypePost("email", "Email", "CASEY SENDER", emailField: "SenderDisplayName")).Content.ReadAsStringAsync();
         Check(senderNameHtml.Contains("Sample invoice review") && senderNameHtml.Contains("Display names: Casey Sender") &&
             senderNameHtml.Contains("value=\"SenderDisplayName\" selected=\"selected\""),
-            "sender display-name POST accepts a partial name, preserves its mode and lists the matching messages");
+            "sender display-name POST matches the full name ignoring case, preserves its mode and lists the matching messages");
         Check(filePost.StatusCode == HttpStatusCode.OK && !(await filePost.Content.ReadAsStringAsync()).Contains("without spaces or query operators"), "file search form preserves its type and accepts filenames with spaces");
         var urlHtml = await (await TypePost("url", "URL", "ample.net/doc")).Content.ReadAsStringAsync();
         using var urlResult = JsonDocument.Parse(System.Text.RegularExpressions.Regex.Match(urlHtml, "<script type=\"application/json\" id=\"investigation-data\">(.*?)</script>").Groups[1].Value);
@@ -518,7 +519,9 @@ internal static class CheckRunner
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         Check(savedResponse.StatusCode == HttpStatusCode.OK && savedHtml.Contains("Saved evidence sentinel") && savedHtml.Contains("Incomplete evidence sentinel") &&
             savedHtml.Contains("Refresh evidence") && savedResponse.Headers.CacheControl?.NoStore == true, "authorized cache GET restores exact evidence and warnings without executing a new demo/provider search");
-        Check(savedHtml.Contains("<details id=\"user-sign-in-logs\" class=\"panel user-sign-in-logs\">") &&
+        await ViewPreferenceChecks.Routes(web, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        Check(savedHtml.Contains("<details id=\"user-sign-in-logs\" class=\"panel user-sign-in-logs\" data-dashboard-widget=\"sign-in-logs\">") &&
             savedHtml.IndexOf("id=\"user-sign-in-logs\"", StringComparison.Ordinal) > savedHtml.IndexOf("id=\"behavior-actions\"", StringComparison.Ordinal) &&
             savedHtml.IndexOf("id=\"user-sign-in-logs\"", StringComparison.Ordinal) < savedHtml.IndexOf("class=\"evidence-workbench\"", StringComparison.Ordinal),
             "user sign-in table starts collapsed below both visualization columns and above the investigation timeline");
@@ -576,6 +579,7 @@ internal static class CheckRunner
                 services.AddSingleton(new AuthenticationNetworks(Path.Combine(NetworkSettingsFolder, "networks.json"), AuthenticationNetworkChecks.Ranges));
                 services.AddSingleton(new EvidenceLocker(Path.Combine(NetworkSettingsFolder, "locker"), TimeProvider.System));
                 services.AddSingleton(new ManagedIpBlocklist(Path.Combine(NetworkSettingsFolder, "blocklists")));
+                services.AddSingleton(new UserViewPreferences(Path.Combine(NetworkSettingsFolder, "user-views"), new(false)));
                 services.AddHttpClient("GraphIdentity").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSignIns").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSafeLinks").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());

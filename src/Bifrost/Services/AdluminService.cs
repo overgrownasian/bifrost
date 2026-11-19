@@ -24,11 +24,8 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
         long evidenceBytes = 0;
         var resultLimitReached = false;
         var retained = new HashSet<string>();
-        // Find the reported email first. Integration-wide scans can exhaust their page budget on unrelated cloud activity.
-        // Contains searches also check integration pages because Adlumin's token search misses partial words.
-        var emailQueries = new[] { providerQuery }.OfType<string>().Concat(
-            providerQuery is null || emailField is EmailSearchField.SenderDisplayName or EmailSearchField.Subject
-                ? new[] { "office365_events", "google_workspace" } : []).Distinct(StringComparer.OrdinalIgnoreCase);
+        // Exact email searches use a token prefilter; integration scans are only needed when no safe token exists.
+        var emailQueries = providerQuery is null ? new[] { "office365_events", "google_workspace" } : new[] { providerQuery };
         var searches = kind == InvestigationKind.Phishing
             ? new[] { "UserSubmission", "phishing", "phish", "UserSubmissionTriage", "AdminSubmissionSubmitted", "AdminSubmissionTriage", "CustomSubmission", "google_workspace" }
                 .SelectMany(query => options.Endpoints.Where(endpoint => endpoint is "endpoint_data" or "complete_endpoint_data")
@@ -52,7 +49,7 @@ public sealed class AdluminService(HttpClient client, IOptions<AdluminOptions> c
         {
             var (endpoint, searchQuery, candidatePass) = searches[searchIndex];
             var scope = kind == InvestigationKind.Phishing ? endpoint + " / " + searchQuery : kind == InvestigationKind.Email ? endpoint + " / " + (searchQuery switch {
-                "office365_events" => "Microsoft 365 contains coverage", "google_workspace" => "Google Workspace contains coverage",
+                "office365_events" => "Microsoft 365 email records", "google_workspace" => "Google Workspace email records",
                 _ => "Microsoft 365 / Google Workspace email matches" }) : endpoint;
             var pageLimit = candidatePass ? 1 : options.MaxPagesPerEndpoint;
             try

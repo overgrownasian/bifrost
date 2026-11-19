@@ -6,12 +6,17 @@ detections/Other records. Filters and pagination use the investigator's private
 30-minute evidence cache. Refresh retrieves evidence again. Each result preserves
 its source, timestamp, original JSON, reason and provider verdict separately.
 
-Microsoft user reports are `UserSubmission` mail records in Adlumin. A numeric
-`SubmissionType` is not interpreted as a phishing reason: missing reasons stay
-"Report reason not recorded" even when a rescan verdict is clean. Explicit spam
-reports, non-mail submissions, and `AttackSimUserSubmission` training reports are
-excluded. Triage records, administrator submissions, and custom organization mailbox
-submissions are Other records, not additional reports to Microsoft.
+Microsoft user reports are `UserSubmission` mail records in Adlumin with an explicit
+phishing report reason in `SubmissionReason`, `ReportedReason` or `ReportType`, including
+named `ExtendedProperties`. A numeric `SubmissionType` or a provider rescan verdict
+alone does not establish that the user reported phishing. Missing reasons, spam,
+not-spam, non-mail submissions and `AttackSimUserSubmission` training reports are
+excluded. An explicit phishing report remains visible when Microsoft later returns
+`NotSpam`; the user's report and provider verdict are separate evidence.
+Custom organization mailbox submissions also require an explicit phishing report reason.
+Triage and administrator submission records need a phishing reason or, when the reason
+is absent, a phishing provider verdict. These records remain Other records rather than
+additional user reports; an explicit non-phishing reason excludes the submission.
 
 Microsoft detections include structured phishing verdicts in `TIMailData` and
 Microsoft Graph `EmailEvents`, plus phishing Defender alerts in Adlumin. An alert
@@ -20,10 +25,12 @@ existing ThreatHunting.Read.All connection, a maximum seven-day window within 30
 and a 2,000-record limit with a visible warning. Counts measure records rather than
 unique messages: delivery, report, review, and alert evidence can concern the same email.
 
-Google supports Alert Center User reported phishing and Suspicious message reported
-records, phishing reclassifications and potential employee spoofing detections. Gmail
+Google supports Alert Center User reported phishing records, phishing reclassifications
+and potential employee spoofing detections. A generic Suspicious message reported alert
+alone does not establish a phishing report. Gmail
 audit report/classification events are included when an explicit phishing classification
-is present. A generic spam flag or a subject containing "phishing" is insufficient.
+is present. An explicit non-phishing classification takes precedence over a phishing
+classification reason. A generic spam flag or a subject containing "phishing" is insufficient.
 Google message details are shown when present, with the full alert preserved for
 multi-message evidence. Google evidence must be ingested into Adlumin's Google Workspace
 feed; this feature does not configure a direct Google API connection or ingestion.

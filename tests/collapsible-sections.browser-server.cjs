@@ -5,6 +5,13 @@ const root = path.resolve(__dirname, "..");
 const files = new Map([
     ["/", ["tests/collapsible-sections.html", "text/html"]],
     ["/checks.js", ["tests/collapsible-sections.browser.js", "text/javascript"]],
+    ["/layout", ["tests/dashboard-layout.html", "text/html"]],
+    ["/layout-fixture.js", ["tests/dashboard-layout.fixture.js", "text/javascript"]],
+    ["/layout-checks.js", ["tests/dashboard-layout.browser.js", "text/javascript"]],
+    ["/js/view-preferences.js", ["src/Bifrost/wwwroot/js/view-preferences.js", "text/javascript"]],
+    ["/js/dashboard-layout.js", ["src/Bifrost/wwwroot/js/dashboard-layout.js", "text/javascript"]],
+    ["/css/dashboard-layout.css", ["src/Bifrost/wwwroot/css/dashboard-layout.css", "text/css"]],
+    ["/css/site.css", ["src/Bifrost/wwwroot/css/site.css", "text/css"]],
     ["/js/collapsible-sections.js", ["src/Bifrost/wwwroot/js/collapsible-sections.js", "text/javascript"]],
     ["/css/collapsible-sections.css", ["src/Bifrost/wwwroot/css/collapsible-sections.css", "text/css"]]
 ]);
