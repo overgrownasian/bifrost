@@ -10,12 +10,14 @@ public sealed record EmailRecord(string EventId, string? Subject, string[] Sende
     string? NetworkId, string? InternetId, DateTimeOffset? Timestamp, bool IsMailAccess)
 {
     public string[] SenderDisplayNames { get; init; } = [];
+    public EmailDeliveryOutcome Delivery { get; init; }
 }
 public sealed record EmailSearchTarget(string Field, string Value);
 public sealed record EmailMessage(string Key, string[] Subjects, string[] Senders, string[] Recipients,
     string[] EventIds, string[] NetworkIds, string[] InternetIds, DateTimeOffset? Latest)
 {
     public string[] SenderDisplayNames { get; init; } = [];
+    public EmailDeliveryOutcome Delivery { get; init; }
     public string Subject => Subjects.FirstOrDefault() ?? "Subject not reported";
     public bool HasMessageId => NetworkIds.Length > 0 || InternetIds.Length > 0;
 }
@@ -97,6 +99,7 @@ public static class EmailMessages
         if (Guid.TryParse(networkId, out var guid)) networkId = guid == Guid.Empty ? null : guid.ToString("D");
         return new(item.Id, Text("Item.Subject", "Subject", "subject"), senders, Addresses(RecipientPaths),
             Identifier(networkId), Identifier(Text("Item.InternetMessageId", "InternetMessageId", "internetMessageId")), item.Timestamp, access) {
+            Delivery = access ? EmailDeliveryOutcome.Unknown : EmailDelivery.Read(roots, AdluminIntegration(item) == "google_workspace"),
             SenderDisplayNames = roots.SelectMany(root => new[] { "SenderDisplayName", "senderDisplayName", "SenderFromName", "SenderName", "sender_display_name", "sender_name" }
                 .Select(path => EventNormalizer.First(root, [path]))
                 .Concat(SenderPaths.SelectMany(path => ReadDisplayNames(EventNormalizer.Field(root, path)))))
@@ -172,7 +175,8 @@ public static class EmailMessages
             group.Select(record => record.NetworkId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             group.Select(record => record.InternetId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             group.Max(record => record.Timestamp)) {
-                SenderDisplayNames = group.SelectMany(record => record.SenderDisplayNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                SenderDisplayNames = group.SelectMany(record => record.SenderDisplayNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Delivery = group.Aggregate(EmailDeliveryOutcome.Unknown, (outcome, record) => outcome | record.Delivery)
             }).OrderByDescending(message => message.Latest).ThenBy(message => message.Key).ToArray();
     }
 }

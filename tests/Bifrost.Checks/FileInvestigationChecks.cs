@@ -26,6 +26,34 @@ internal static class FileInvestigationChecks
         }) }), "endpoint_data", new());
     public static async Task Run(Action<bool, string> check)
     {
+        foreach (var link in new[] {
+            "https://docs.google.com/document/d/CaseSensitiveDocument/edit?usp=sharing",
+            "https://docs.google.com/spreadsheets/u/0/d/CaseSensitiveDocument/edit#gid=0",
+            "https://docs.google.com/presentation/d/CaseSensitiveDocument/view",
+            "https://drive.google.com/file/d/CaseSensitiveDocument/view?resourcekey=test",
+            "https://drive.google.com/open?id=CaseSensitiveDocument" })
+            check(FileEvidence.LinkSearchValue(link) == "CaseSensitiveDocument" &&
+                FileEvidence.Matches(Google(), FileEvidence.LinkSearchValue(link)!),
+                "Google email file links preserve the native ID and match Drive audit records regardless of editor URL");
+        foreach (var link in new[] {
+            "https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx?web=1",
+            "https://example.sharepoint.com/:w:/r/sites/Research/Shared%20Documents/Plan.docx?d=extra&csf=1" })
+            check(FileEvidence.LinkSearchValue(link) == "https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx" &&
+                FileEvidence.Matches(Microsoft(), FileEvidence.LinkSearchValue(link)!),
+                "SharePoint email file links remove viewing parameters and sharing prefixes to match audit paths");
+        var documentLink = "https://example.sharepoint.com/:w:/r/sites/Research/_layouts/15/Doc.aspx?sourcedoc=%7B" + DocumentId + "%7D&file=Plan.docx";
+        check(FileEvidence.LinkSearchValue(documentLink) == DocumentId && FileEvidence.Matches(Microsoft(), FileEvidence.LinkSearchValue(documentLink)!),
+            "SharePoint document viewer links investigate the native ID rather than the viewer page or filename");
+        check(new[] { "https://docs.google.com/", "https://docs.google.com/document/d/e/published-document/pub",
+            "https://drive.google.com/drive/folders/folder-id", "https://drive.google.com/open?id=one-id&id=two-id",
+            "https://docs.google.com/document/d/bad%2Fid/edit", "https://docs.google.com.evil.test/document/d/document-id/edit",
+            "https://user@docs.google.com/document/d/document-id/edit", "http://docs.google.com/document/d/document-id/edit",
+            "https://docs.google.com:444/document/d/document-id/edit", "https://example.sharepoint.com/sites/Research",
+            "https://example.sharepoint.com/sites/Research/Forms/AllItems.aspx", "https://example.sharepoint.com/:f:/r/folder.name",
+            "https://example.sharepoint.com/:w:/s/Research/opaque-token", "https://example.sharepoint.com/_layouts/15/Doc.aspx?sourcedoc=invalid",
+            "https://example.sharepoint.com.evil.test/sites/Research/Plan.docx", "https://example.test/Plan.docx" }
+            .All(link => FileEvidence.LinkSearchValue(link) is null),
+            "file link pivots reject spoofed hosts, unsafe URLs, folders and links without a recoverable file identity");
         var shared = Microsoft();
         var file = FileEvidence.Group([shared]).Single();
         check(file.Identity.DocumentId == DocumentId && file.Identity.Provider == "Microsoft 365" && file.Observations.Single().AccessTarget == "reader@example.net" &&
@@ -99,6 +127,9 @@ internal static class FileInvestigationChecks
         check(current.Status == "available" && current.CreatedAt == DateTimeOffset.Parse("2025-01-01T00:00:00Z") &&
             current.Permissions.Any(p => p.Principal == "owner@example.com") && current.Permissions.Any(p => p.Type == "Sharing link"),
             "Microsoft file lookup resolves a document library and returns current metadata and permission principals");
+        check(current.Permissions.Any(permission => permission.LinkScope == "organization" && permission.PreventsDownload && permission.ExpiresAt is null) &&
+            FileSharing.Summarize(current).Audiences.Any(audience => audience.Audience == "Anyone in the organization with the link" && audience.Access == "Can view"),
+            "Microsoft scope and download restrictions survive normalization and its no-expiry sentinel remains active");
         check(handler.Requests.All(uri => uri.Host is "login.microsoftonline.com" or "graph.microsoft.com") &&
             handler.Requests.All(uri => !uri.AbsolutePath.EndsWith("/content")), "file metadata lookup never downloads content or follows file URLs outside the provider API");
         handler.Requests.Clear(); handler.WrongId = true;
@@ -122,14 +153,201 @@ internal static class FileInvestigationChecks
             config["GoogleDrive:ServiceAccountPath"] = path; config["GoogleDrive:DelegatedUser"] = "reviewer@example.com";
             var snapshot = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
             check(snapshot.Status == "available" && snapshot.Owners!.Contains("owner@example.com") && snapshot.Permissions.Count == 2 &&
-                handler.GoogleClaims?.GetProperty("sub").GetString() == "reviewer@example.com" &&
+                snapshot.CheckedAs == "owner@example.com" && handler.GoogleSubjects.SequenceEqual(["reviewer@example.com", "owner@example.com"]) &&
+                handler.GooglePermissionSubjects.All(subject => subject == "owner@example.com") &&
                 handler.GoogleClaims?.GetProperty("scope").GetString() == "https://www.googleapis.com/auth/drive.metadata.readonly",
-                "Google lookup uses the configured delegated account and read-only metadata scope and follows permission pagination");
+                "Google lookup discovers and verifies the owner, uses their identity for every permission page and retains the read-only metadata scope");
+            check(snapshot.Permissions.Any(permission => permission.Type == "domain" && permission.AllowFileDiscovery == true) &&
+                handler.Requests.Where(uri => uri.AbsolutePath.EndsWith("/permissions") && uri.Host == "www.googleapis.com")
+                    .All(uri => uri.Query.Contains("allowFileDiscovery") && uri.Query.Contains("includePermissionsForView=published")),
+                "Google permission pagination requests discovery and published views and preserves explicit discovery values");
+            handler.GooglePermissionPayload = "{\"permissions\":[{\"type\":\"anyone\",\"role\":\"publishedReader\",\"view\":\"published\",\"allowFileDiscovery\":false}]}";
+            var published = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(published.Permissions.Single().View == "published" && published.Permissions.Single().AllowFileDiscovery == false &&
+                FileSharing.Summarize(published).Audiences.Single().Access == "Can view the published version",
+                "Google published-view permissions survive normalization and cannot be mistaken for editing the source file");
+            handler.GooglePermissionPayload = null;
+            await OwnerChecks(service, handler, config, check);
+            foreach (var (code, description, expected) in new[] {
+                ("unauthorized_client", "Client is unauthorized", "numeric client_id"),
+                ("access_denied", "Scope denied", "requested scope was denied"),
+                ("admin_policy_enforced", "Policy denied", "administrator policy"),
+                ("invalid_grant", "Invalid email or User ID.", "user was not recognized"),
+                ("invalid_grant", "Not a valid email", "user was not recognized"),
+                ("invalid_grant", "Invalid JWT Signature.", "key signature"),
+                ("invalid_grant", "Token must be a short-lived token and in a reasonable timeframe", "UTC date and time"),
+                ("invalid_grant", "Unrecognized reason", "authentication assertion"),
+                ("invalid_client", "Invalid client", "service-account identity"),
+                ("deleted_client", "Deleted client", "client was deleted"),
+                ("disabled_client", "Disabled client", "key is disabled"),
+                ("invalid_scope", "Invalid OAuth scope", "rejected the requested scope"),
+                ("org_internal", "Internal client", "restricted this client") })
+            {
+                handler.Requests.Clear();
+                handler.GoogleErrorBody = JsonSerializer.Serialize(new { error = code, error_description = description + " DO_NOT_ECHO_PRIVATE_DATA", access_token = "DO_NOT_ECHO_PRIVATE_DATA" });
+                var failed = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+                check(failed.Status == "unavailable" && failed.Message.Contains("(" + code + ")") && failed.Message.Contains(expected) &&
+                    failed.Message.Contains("Delegated user: reviewer@example.com") && !failed.Message.Contains("DO_NOT_ECHO") &&
+                    handler.Requests.Count == 1 && handler.Requests.Single().Host == "oauth2.googleapis.com",
+                    "Google " + code + " maps to actionable guidance, identifies the delegated user and does not expose the response body or request file data");
+            }
+            foreach (var body in new[] { "<html>DO_NOT_ECHO_PRIVATE_DATA</html>",
+                JsonSerializer.Serialize(new { error = "DO_NOT_ECHO_PRIVATE_DATA", error_description = "private response" }), new string('x', 8193) })
+            {
+                handler.GoogleErrorBody = body;
+                var failed = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+                check(failed.Message.Contains("HTTP 400") && !failed.Message.Contains("DO_NOT_ECHO") && failed.Message.Length < 400,
+                    "unknown, non-JSON and oversized Google authorization failures retain a safe HTTP-status fallback");
+            }
+            config["GoogleDrive:DelegatedUser"] = null;
+            var undelegated = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(undelegated.Message.Contains("No delegated user is configured") && !handler.GoogleClaims!.Value.TryGetProperty("sub", out _),
+                "Google authorization failures distinguish service-account access from user delegation");
+            config["GoogleDrive:DelegatedUser"] = "fixture@project.iam.gserviceaccount.com";
+            handler.Requests.Clear();
+            var badUser = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(badUser.Message.Contains("primary email") && handler.Requests.Count == 0,
+                "a service-account email cannot be mistaken for the delegated Workspace user");
+            config["GoogleDrive:DelegatedUser"] = "reviewer@example.com";
+            handler.GoogleErrorBody = null;
+            foreach (var body in new[] {
+                "{\"error\":{\"errors\":[{\"reason\":\"accessNotConfigured\"}],\"message\":\"DO_NOT_ECHO_PRIVATE_DATA\"}}",
+                "{\"error\":{\"details\":[{\"reason\":\"SERVICE_DISABLED\",\"metadata\":{\"private\":\"DO_NOT_ECHO_PRIVATE_DATA\"}}]}}" })
+            {
+                handler.Requests.Clear(); handler.GoogleApiErrorBody = body;
+                var disabled = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+                check(disabled.Status == "unavailable" && disabled.Message.Contains("Drive API is disabled") && disabled.Message.Contains("drive.googleapis.com") &&
+                    !disabled.Message.Contains("DO_NOT_ECHO") && handler.Requests.Count == 2 && !handler.Requests.Any(uri => uri.AbsolutePath.EndsWith("/permissions")),
+                    "disabled Drive API errors explain project API activation separately from delegation without leaking provider text or claiming a file-access failure");
+            }
+            foreach (var body in new[] { "{\"error\":{\"errors\":[{\"reason\":\"unknownReason\"}]}}", "<html>DO_NOT_ECHO_PRIVATE_DATA</html>", new string('x', 8193) })
+            {
+                handler.GoogleApiErrorBody = body;
+                var denied = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+                check(denied.Message.Contains("Google denied the file lookup") && !denied.Message.Contains("DO_NOT_ECHO"),
+                    "other Google API denials retain file-access guidance and malformed responses remain safe");
+            }
+            handler.GoogleApiErrorBody = null;
+            handler.GooglePermissionErrorBody = "{\"error\":{\"errors\":[{\"reason\":\"insufficientFilePermissions\"}],\"message\":\"DO_NOT_ECHO_PRIVATE_DATA\"}}";
+            var partial = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(partial.Status == "partial" && partial.Name == "Plan.docx" && partial.CreatedAt == DateTimeOffset.Parse("2025-01-01T00:00:00Z") &&
+                partial.Owners!.Contains("owner@example.com") && partial.Permissions.Count == 0 && partial.CheckedAs == "owner@example.com" &&
+                partial.Message.Contains("File metadata was retrieved") && partial.Message.Contains("permission list could not be verified") &&
+                partial.Message.Contains("insufficientFilePermissions") && !partial.Message.Contains("DO_NOT_ECHO"),
+                "Google permission-list denial preserves verified metadata and lookup identity without implying no sharing permissions exist");
+            handler.GooglePermissionErrorAfterFirstPage = true;
+            var laterDenial = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(laterDenial.Status == "partial" && laterDenial.Name == "Plan.docx" && laterDenial.Permissions.Count == 1 &&
+                laterDenial.Message.Contains("permission list could not be verified"),
+                "permission pagination denial retains metadata and already returned principals with explicit incomplete coverage");
+            handler.GoogleApiErrorBody = handler.GooglePermissionErrorBody;
+            var noMetadata = await service.LoadAsync(FileEvidence.Read(Google()).Single().File, default);
+            check(noMetadata.Status == "unavailable" && noMetadata.Name is null && noMetadata.CheckedAs == "reviewer@example.com" &&
+                noMetadata.Message.Contains("insufficientFilePermissions"),
+                "Google metadata denial remains unavailable rather than claiming partial metadata success");
         }
         finally { File.Delete(path); }
         var before = handler.Requests.Count;
         check((await new FileAccessService(factory, new(config), config, new(true)).LoadAsync(identity, default)).Status == "unavailable" && handler.Requests.Count == before,
             "local demo mode cannot query live file permissions");
+    }
+    private static async Task OwnerChecks(FileAccessService service, ProviderHandler handler, IConfiguration config, Action<bool, string> check)
+    {
+        var file = FileEvidence.Group([Google()]).Single();
+        void ResetRequests() { handler.Requests.Clear(); handler.GoogleSubjects.Clear(); handler.GooglePermissionSubjects.Clear(); }
+        ResetRequests();
+        handler.GoogleReviewerMetadataStatus = HttpStatusCode.NotFound;
+        var privateFile = await service.LoadAsync(file, default);
+        check(privateFile.Status == "available" && privateFile.CheckedAs == "owner@example.com" &&
+            handler.GoogleSubjects.SequenceEqual(["reviewer@example.com", "owner@example.com"]) && handler.GooglePermissionSubjects.All(subject => subject == "owner@example.com"),
+            "an inaccessible private file uses its server-held audit owner and verifies ownership before reading permissions");
+        ResetRequests();
+        handler.GoogleReviewerMetadataStatus = HttpStatusCode.Forbidden;
+        check((await service.LoadAsync(file, default)).Status == "available" && handler.GoogleSubjects.Count == 2,
+            "Google metadata access denials can retry with the recorded internal owner");
+        handler.GoogleReviewerMetadataStatus = null;
+        ResetRequests();
+        var stale = await service.LoadAsync(file.Identity, default, "former@example.com");
+        check(stale.CheckedAs == "owner@example.com" && !handler.GoogleSubjects.Contains("former@example.com"),
+            "current Google metadata takes precedence over a historical owner recorded in audit evidence");
+
+        config["GoogleDrive:OwnerDomains:0"] = "example.com";
+        config["GoogleDrive:OwnerDomains:1"] = "secondary.example";
+        handler.GoogleOwnerEmail = "owner@SECONDARY.example";
+        ResetRequests();
+        var secondary = await service.LoadAsync(file.Identity, default);
+        check(secondary.Status == "available" && secondary.CheckedAs == handler.GoogleOwnerEmail && handler.GoogleSubjects.Last() == handler.GoogleOwnerEmail,
+            "explicit secondary Workspace domains allow owner delegation with exact case-insensitive domain matching");
+        config["GoogleDrive:OwnerDomains:0"] = null; config["GoogleDrive:OwnerDomains:1"] = null;
+        foreach (var external in new[] { "owner@example.net", "owner@example.com.evil.test", "owner@sub.example.com", "Owner <owner@example.com>", "fixture@project.iam.gserviceaccount.com" })
+        {
+            handler.GoogleOwnerEmail = external;
+            ResetRequests();
+            var restricted = await service.LoadAsync(file.Identity, default, "owner@example.com");
+            check(restricted.CheckedAs == "reviewer@example.com" && handler.GoogleSubjects.SequenceEqual(["reviewer@example.com"]) &&
+                restricted.Message.Contains("outside the configured Workspace owner domains"),
+                "unapproved, malformed and service-account owners never become delegated identities: " + external);
+        }
+        handler.GoogleOwnerEmail = null;
+        ResetRequests();
+        var noOwner = await service.LoadAsync(file.Identity, default, "owner@example.com");
+        check(noOwner.CheckedAs == "reviewer@example.com" && handler.GoogleSubjects.Count == 1 && noOwner.Message.Contains("did not return one identifiable owner"),
+            "missing live ownership does not trigger impersonation from an audit hint when metadata is accessible");
+        handler.GoogleOwnerEmail = "owner@example.com";
+        handler.GoogleDriveId = "shared-drive";
+        ResetRequests();
+        var sharedDrive = await service.LoadAsync(file, default);
+        check(sharedDrive.CheckedAs == "reviewer@example.com" && handler.GoogleSubjects.Count == 1 && sharedDrive.Message.Contains("Shared-drive files have no individual owner"),
+            "shared-drive files retain the configured identity and never guess an individual owner");
+        handler.GoogleDriveId = null;
+        ResetRequests();
+        handler.GoogleOwnerMetadataWrongId = true;
+        var wrongFile = await service.LoadAsync(file, default);
+        check(wrongFile.Status == "partial" && wrongFile.Name == "Plan.docx" && wrongFile.CheckedAs == "owner@example.com" &&
+            wrongFile.Message.Contains("different document ID") && handler.GooglePermissionSubjects.Count == 0,
+            "owner delegation cannot attach permissions from a different file and retains already verified metadata");
+        handler.GoogleOwnerMetadataWrongId = false;
+        handler.GoogleOwnerEmail = "new-owner@example.com";
+        handler.GoogleReviewerMetadataStatus = HttpStatusCode.NotFound;
+        ResetRequests();
+        var changedOwner = await service.LoadAsync(file, default);
+        check(changedOwner.Status == "unavailable" && changedOwner.CheckedAs == "owner@example.com" &&
+            changedOwner.Message.Contains("did not confirm") && handler.GooglePermissionSubjects.Count == 0 && !handler.GoogleSubjects.Contains("new-owner@example.com"),
+            "stale audit ownership stops at verification without reading permissions or following another identity");
+        handler.GoogleOwnerEmail = "owner@example.com";
+
+        var observed = file.Observations[0];
+        var ambiguous = file with { Observations = [observed, observed with { Owner = "different@example.com" }] };
+        ResetRequests();
+        check((await service.LoadAsync(ambiguous, default)).Status == "unavailable" && handler.GoogleSubjects.Count == 1,
+            "conflicting latest audit owners cannot choose an impersonation identity");
+        ResetRequests();
+        check((await service.LoadAsync(file with { Observations = [observed with { Failed = true }] }, default)).Status == "unavailable" && handler.GoogleSubjects.Count == 1,
+            "failed audit events cannot establish an owner for delegation");
+        ResetRequests();
+        var latestFile = file with { Observations = [observed with { Owner = "former@example.com", Timestamp = observed.Timestamp!.Value.AddHours(-1) }, observed] };
+        check((await service.LoadAsync(latestFile, default)).Status == "available" && handler.GoogleSubjects.Last() == "owner@example.com",
+            "private-file delegation selects the latest successful audit owner rather than the first historical owner");
+        handler.GoogleReviewerMetadataStatus = null;
+
+        handler.GoogleOwnerErrorBody = "{\"error\":\"unauthorized_client\",\"error_description\":\"DO_NOT_ECHO_PRIVATE_DATA\"}";
+        ResetRequests();
+        var denied = await service.LoadAsync(file, default);
+        check(denied.Status == "partial" && denied.Name == "Plan.docx" && denied.CheckedAs == "owner@example.com" &&
+            denied.Message.Contains("unauthorized_client") && !denied.Message.Contains("DO_NOT_ECHO") && handler.GooglePermissionSubjects.Count == 0,
+            "owner token rejection preserves known metadata, shows the attempted owner and never falls back silently or exposes provider text");
+        handler.GoogleOwnerErrorBody = null;
+        handler.GoogleApiErrorBody = "{\"error\":{\"errors\":[{\"reason\":\"accessNotConfigured\"}]}}";
+        ResetRequests();
+        check((await service.LoadAsync(file, default)).Message.Contains("Drive API is disabled") && handler.GoogleSubjects.Count == 1,
+            "disabled APIs do not trigger owner impersonation even when an audit owner is available");
+        handler.GoogleApiErrorBody = null;
+        config["GoogleDrive:DelegatedUser"] = "owner@example.com";
+        ResetRequests();
+        check((await service.LoadAsync(file, default)).Status == "available" && handler.GoogleSubjects.SequenceEqual(["owner@example.com"]),
+            "an existing owner identity is reused without a redundant token exchange");
+        config["GoogleDrive:DelegatedUser"] = "reviewer@example.com";
+        ResetRequests();
     }
     private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
     { public HttpClient CreateClient(string name) => new(handler, disposeHandler: false); }
@@ -138,6 +356,15 @@ internal static class FileInvestigationChecks
         public List<Uri> Requests = [];
         public bool WrongId, Forbidden, BadContinuation;
         public JsonElement? GoogleClaims;
+        public List<string?> GoogleSubjects = [], GooglePermissionSubjects = [];
+        public string? GoogleOwnerEmail = "owner@example.com", GoogleDriveId, GoogleOwnerErrorBody;
+        public HttpStatusCode? GoogleReviewerMetadataStatus;
+        public bool GoogleOwnerMetadataWrongId;
+        public string? GoogleErrorBody;
+        public string? GoogleApiErrorBody;
+        public string? GooglePermissionErrorBody;
+        public string? GooglePermissionPayload;
+        public bool GooglePermissionErrorAfterFirstPage;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!; Requests.Add(uri); object body;
@@ -146,17 +373,36 @@ internal static class FileInvestigationChecks
             {
                 var fields = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
                 using var claims = JsonDocument.Parse(WebEncoders.Base64UrlDecode(fields["assertion"].ToString().Split('.')[1])); GoogleClaims = claims.RootElement.Clone();
-                body = new { access_token = "google-fixture" };
+                var subject = claims.RootElement.TryGetProperty("sub", out var delegated) ? delegated.GetString() : null;
+                GoogleSubjects.Add(subject);
+                if (subject != "reviewer@example.com" && GoogleOwnerErrorBody is not null)
+                    return new(HttpStatusCode.BadRequest) { Content = new StringContent(GoogleOwnerErrorBody) };
+                if (GoogleErrorBody is not null) return new(HttpStatusCode.BadRequest) { Content = new StringContent(GoogleErrorBody) };
+                body = new { access_token = "google-fixture-" + subject };
             }
             else if (uri.Host == "login.microsoftonline.com") body = new { access_token = "graph-fixture" };
             else if (uri.Host == "www.googleapis.com")
             {
-                if (!uri.AbsolutePath.EndsWith("/permissions")) body = new { id = "CaseSensitiveDocument", name = "Plan.docx", createdTime = "2025-01-01T00:00:00Z", owners = new[] { new { emailAddress = "owner@example.com" } } };
+                var subject = request.Headers.Authorization!.Parameter!["google-fixture-".Length..];
+                if (uri.AbsolutePath.EndsWith("/permissions")) GooglePermissionSubjects.Add(subject);
+                if (GoogleApiErrorBody is not null) return new(HttpStatusCode.Forbidden) { Content = new StringContent(GoogleApiErrorBody) };
+                if (!uri.AbsolutePath.EndsWith("/permissions") && subject == "reviewer@example.com" && GoogleReviewerMetadataStatus is { } denied)
+                    return new(denied) { Content = new StringContent("{}") };
+                if (GooglePermissionErrorBody is not null && uri.AbsolutePath.EndsWith("/permissions") &&
+                    (!GooglePermissionErrorAfterFirstPage || uri.Query.Contains("pageToken")))
+                    return new(HttpStatusCode.Forbidden) { Content = new StringContent(GooglePermissionErrorBody) };
+                if (GooglePermissionPayload is not null && uri.AbsolutePath.EndsWith("/permissions"))
+                    return new(HttpStatusCode.OK) { Content = new StringContent(GooglePermissionPayload) };
+                if (!uri.AbsolutePath.EndsWith("/permissions")) body = new {
+                    id = GoogleOwnerMetadataWrongId && subject != "reviewer@example.com" ? "WrongDocument" : "CaseSensitiveDocument",
+                    name = "Plan.docx", createdTime = "2025-01-01T00:00:00Z", driveId = GoogleDriveId,
+                    owners = GoogleOwnerEmail is null ? [] : new[] { new { emailAddress = GoogleOwnerEmail } } };
                 else if (!uri.Query.Contains("pageToken")) body = new { permissions = new[] { new { type = "user", emailAddress = "reader@example.net", role = "reader" } }, nextPageToken = "page-2" };
-                else body = new { permissions = new[] { new { type = "domain", domain = "example.com", role = "reader" } } };
+                else body = new { permissions = new[] { new { type = "domain", domain = "example.com", role = "reader", allowFileDiscovery = true } } };
             }
             else if (uri.AbsolutePath.EndsWith("/permissions")) body = new Dictionary<string, object> {
-                ["value"] = new object[] { new { roles = new[] { "owner" }, grantedToV2 = new { user = new { email = "owner@example.com" } } }, new { roles = new[] { "read" }, link = new { scope = "organization", type = "view" } } },
+                ["value"] = new object[] { new { roles = new[] { "owner" }, grantedToV2 = new { user = new { email = "owner@example.com" } } },
+                    new { roles = new[] { "read" }, link = new { scope = "organization", type = "view", preventsDownload = true }, expirationDateTime = "0001-01-01T00:00:00Z" } },
                 ["@odata.nextLink"] = BadContinuation ? "https://attacker.example/permissions" : null!
             };
             else if (uri.AbsolutePath.EndsWith("/drives")) body = new { value = new[] { new { id = "drive-1", webUrl = "https://example.sharepoint.com/sites/Research/Shared Documents" } } };
@@ -205,6 +451,28 @@ internal static class FileInvestigationChecks
         var picker = await (await web.SendAsync(pickerRequest)).Content.ReadAsStringAsync();
         check(picker.Contains("id=\"file-results-title\"") && !picker.Contains("id=\"file-title\""), "standalone filename searches offer distinct file choices before opening evidence");
         var otherFiles = cache.Save(differentOwner, manual.Query, result, rememberLatest: false)!;
+        cache.SaveFileAccess(owner, saved.Id, key, new("partial", "Google Drive", now,
+            "File metadata was retrieved, but the permission list could not be verified.", [], Name: "Provider file name", Owners: ["owner@example.com"])
+            { CheckedAs = "reviewer@example.com" });
+        using var partialRequest = new HttpRequestMessage(HttpMethod.Get, response.Headers.Location); partialRequest.Headers.Add("Cookie", cookie);
+        var partialHtml = await (await web.SendAsync(partialRequest)).Content.ReadAsStringAsync();
+        check(partialHtml.Contains("permission list could not be verified") && partialHtml.Contains("Provider file name") &&
+            !partialHtml.Contains("Checked as") && partialHtml.Contains("Sharing access is not fully verified"),
+            "saved file pages retain provider metadata and coverage warnings without the delegated-account footer");
+        cache.SaveFileAccess(owner, saved.Id, key, new("available", "Google Drive", now,
+            "Permissions returned by Google Drive. Checked using the file owner's delegated identity. Group membership is not expanded. Visibility is limited to the account shown below.", [
+            new("Anyone", "anyone", "reader", "Direct") { AllowFileDiscovery = false },
+            new("example.com", "domain", "writer", "Direct") { AllowFileDiscovery = true },
+            new("<script>bad()</script>", "user", "commenter", "Direct")
+        ]) { CheckedAs = "owner@example.com" });
+        using var summaryRequest = new HttpRequestMessage(HttpMethod.Get, response.Headers.Location); summaryRequest.Headers.Add("Cookie", cookie);
+        var summaryHtml = await (await web.SendAsync(summaryRequest)).Content.ReadAsStringAsync();
+        check(summaryHtml.Contains("<strong>Shared with:</strong>") && summaryHtml.Contains("Anyone with link (view); example.com (edit)") &&
+            !summaryHtml.Contains("file-sharing-audiences") && !summaryHtml.Contains("Based on the permission check below") &&
+            summaryHtml.Contains("Can view") && summaryHtml.Contains("Can edit") && summaryHtml.Contains("Can view and comment") &&
+            !summaryHtml.Contains("<script>bad()</script>") && summaryHtml.Contains("&lt;script&gt;") &&
+            !summaryHtml.Contains("Permissions returned by Google Drive") && !summaryHtml.Contains("Checked as"),
+            "cached permission pages show one highlighted Shared with line without explanatory footers and encode provider principals");
         foreach (var endpoint in new[] { "/FileEvidence", "/FileAccess" })
         {
             async Task<HttpResponseMessage> FilePost(string investigation, string fileKey, bool token = true)

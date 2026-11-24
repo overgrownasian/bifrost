@@ -21,6 +21,41 @@
         const evidence = $("original-evidence"); let inspected = 0; $("evidence-action").onclick = () => inspected++;
         $("customize-view").click(); $("reset-view").click(); await saved();
         check(order().join() === "connected-evidence,user-behavior,sign-in-logs,timeline,inspector" && !$("user-sign-in-logs").open && !$("behavior").classList.contains("is-collapsed"), "reset restores original order, natural heights and default disclosure states");
+        const timeline = $("timeline"), eventList = $("fixture-events"), timelineResize = slot("timeline").querySelector(".widget-resize");
+        for (let i = 0; i < 20; i++) {
+            const event = document.createElement("button"); event.className = "event-row"; event.textContent = "Sign-in event " + (i + 1); eventList.append(event);
+        }
+        const heightOf = node => node.getBoundingClientRect().height;
+        const footerFits = () => Math.abs($("fixture-timeline-foot").getBoundingClientRect().bottom - timeline.getBoundingClientRect().bottom) <= 2;
+        const resizeTimeline = async height => {
+            const y = 500 + height - heightOf(slot("timeline"));
+            pointer(timelineResize, "pointerdown", 500, 500); pointer(timelineResize, "pointermove", 500, y); pointer(timelineResize, "pointerup", 500, y); await saved();
+        };
+        await resizeTimeline(1100);
+        check(heightOf(eventList) > 800 && footerFits() && timeline.scrollHeight <= timeline.clientHeight + 2,
+            "tall timeline widgets fill their available height with events and keep pagination inside the panel");
+        const expandedHeight = heightOf(eventList);
+        for (let i = 0; i < 3; i++) key(timelineResize, "ArrowLeft"); await saved();
+        check(footerFits() && eventList.scrollHeight > eventList.clientHeight && timeline.scrollWidth <= timeline.clientWidth + 2,
+            "narrow timeline widgets wrap controls while the event list remains scrollable");
+        collapse("timeline"); await saved(); collapse("timeline"); await saved();
+        check(heightOf(slot("timeline")) === 1100 && heightOf(eventList) > 530 && footerFits(),
+            "reopening a resized timeline restores its content height");
+        await resizeTimeline(420);
+        check(heightOf(eventList) < expandedHeight && heightOf(eventList) >= 80 && footerFits() && eventList.contains($("evidence-action")),
+            "shorter timelines shrink the scrolling area without losing evidence or the footer");
+        const originalRows = [...eventList.children]; eventList.replaceChildren(); $("fixture-empty").hidden = false; $("fixture-pagination").hidden = true;
+        check(heightOf(eventList) === 0 && $("fixture-empty").getBoundingClientRect().bottom <= $("fixture-timeline-foot").getBoundingClientRect().top + 1,
+            "empty timelines show their message without an unused scrolling area");
+        eventList.append(...originalRows); $("fixture-empty").hidden = true; $("fixture-pagination").hidden = false;
+        key(timelineResize, "Home"); await saved();
+        check(heightOf(eventList) <= 530 && fixture.saved.widgets.find(item => item.id === "timeline").height === null,
+            "restoring natural height keeps the original bounded timeline layout");
+        const inspectorResize = slot("inspector").querySelector(".widget-resize"), inspectorY = 500 + 1400 - heightOf(slot("inspector"));
+        pointer(inspectorResize, "pointerdown", 500, 500); pointer(inspectorResize, "pointermove", 500, inspectorY); pointer(inspectorResize, "pointerup", 500, inspectorY); await saved();
+        check(!slot("timeline").classList.contains("widget-sized") && heightOf(eventList) > 1000 && footerFits(),
+            "a timeline with natural height fills space created by a taller neighboring inspector");
+        key(inspectorResize, "Home"); await saved();
         const resize = slot("connected-evidence").querySelector(".widget-resize");
         key(resize, "ArrowDown"); await saved();
         check(Number.isInteger(fixture.saved.widgets.find(item => item.id === "connected-evidence").height), "keyboard resizing from a natural height saves whole pixels accepted by the server");

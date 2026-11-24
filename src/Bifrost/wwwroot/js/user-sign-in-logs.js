@@ -79,7 +79,8 @@
             return button;
         }
         function compactRecord(row) {
-            const item = node("li"), button = selection(row, undefined, "user-sign-in-record");
+            const item = node("li"), card = node("div"), button = selection(row, undefined, "user-sign-in-record-select");
+            card.className = "user-sign-in-record";
             const header = node("span"), outcome = node("span", row.status);
             header.className = "user-sign-in-record-heading"; outcome.className = statusClass(row);
             header.append(node("strong", row.application || "Application not reported"), outcome);
@@ -92,8 +93,8 @@
                 caption.className = "user-sign-in-record-label"; field.append(caption, node("span", value || "—")); facts.append(field);
             }
             const code = node("span", "Error code: " + (row.code || "—")); code.className = "user-sign-in-record-code";
-            button.append(header, time, identity, facts, code);
-            button.addEventListener("click", () => inspect(row.event)); item.append(button); return item;
+            button.append(header, time); card.append(button, identity, facts, code);
+            card.addEventListener("click", () => inspect(row.event)); item.append(card); return item;
         }
         function render() {
             const sorted = sortRows(report.rows, key, descending);

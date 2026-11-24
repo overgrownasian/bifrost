@@ -1,5 +1,18 @@
 # Phishing Investigation
 
+Email lists and phishing records show **Blocked at delivery** when loaded provider
+evidence explicitly reports a delivery block. The email list combines evidence by
+message ID: **Mixed delivery: includes blocked** means both blocked and delivered
+outcomes were recorded, potentially for different recipients or times. Quarantine
+and release observations have their own labels. These describe recorded outcomes,
+not a guarantee about every recipient or the message's current location.
+
+Tags use existing evidence and require no additional provider lookups. A phishing
+verdict, blocked URL click, failed delivery, or later removal from an inbox does not
+establish blocked delivery. Unknown outcomes remain untagged. Field mappings follow
+[Microsoft delivery actions](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table)
+and [Google Gmail event types](https://developers.google.com/workspace/admin/reports/v1/appendix/activity/gmail).
+
 `/investigate/phishing` is the phishing reports and detections workbench. Select up to
 seven days, load records, then filter Microsoft/Google and User reports/Provider
 detections/Other records. Filters and pagination use the investigator's private

@@ -20,7 +20,18 @@ public sealed record InvestigatedFile(string Key, FileIdentity Identity, IReadOn
     public DateTimeOffset? CreatedAt => Observations.Where(item => !item.Failed).Select(item => item.CreatedAt).Min();
 }
 
-public sealed record FilePermission(string Principal, string Type, string Role, string Scope, DateTimeOffset? ExpiresAt = null);
+public sealed record FilePermission(string Principal, string Type, string Role, string Scope, DateTimeOffset? ExpiresAt = null)
+{
+    public bool? AllowFileDiscovery { get; init; }
+    public string? LinkScope { get; init; }
+    public string? View { get; init; }
+    public bool PreventsDownload { get; init; }
+}
+public sealed record FileSharingAudience(string Audience, string Access, string Detail);
+public sealed record FileSharingSummary(string Heading, string Note, IReadOnlyList<FileSharingAudience> Audiences);
 public sealed record FileAccessSnapshot(string Status, string Provider, DateTimeOffset CheckedAt, string Message,
     IReadOnlyList<FilePermission> Permissions, DateTimeOffset? CreatedAt = null, string? Name = null,
-    string? Location = null, IReadOnlyList<string>? Owners = null);
+    string? Location = null, IReadOnlyList<string>? Owners = null)
+{
+    public string? CheckedAs { get; init; }
+}

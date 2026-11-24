@@ -28,12 +28,15 @@
 <div class="rail-divider"></div>
 <details class="workspace-navigation" open><summary>Investigations and connections</summary>
 <nav aria-label="Main navigation">
-<a asp-page="/Phishing" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "page" : null)"><span aria-hidden="true">⌁</span> Phishing Investigation</a>
 @foreach (var type in InvestigationType.All)
 {
     var active = ViewContext.RouteData.Values["page"]?.ToString() == "/Index" && Equals(ViewData["InvestigationKind"], type.Kind);
     var glyph = type.Kind switch { InvestigationKind.User => "⌕", InvestigationKind.Device => "▣", InvestigationKind.IP => "◎", InvestigationKind.URL => "↗", InvestigationKind.Email => "✉", _ => "▤" };
 <a asp-page="/Index" asp-route-kind="@type.Slug" class="nav-link @(active ? "current" : "")" aria-current="@(active ? "page" : null)"><span aria-hidden="true">@glyph</span>@type.Label</a>
+@if (type.Kind == InvestigationKind.Email)
+{
+<a asp-page="/Phishing" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Phishing" ? "page" : null)"><span aria-hidden="true">⌁</span> Phishing Investigation</a>
+}
 }
 <a asp-page="/EvidenceLocker/Index" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "page" : null)"><span aria-hidden="true">▥</span> Evidence locker</a>
 <a asp-page="/Connections" class="nav-link settings-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "page" : null)"><span aria-hidden="true">◇</span> Connections</a>
@@ -54,6 +57,8 @@
 }
 @RenderBody()<footer class="workspace-footer"><span>BIFROST / Security investigations</span><span>Evidence first. Actions later.</span></footer></main>
 </div>
+@if (Access.LocalDemo || User.Identity?.IsAuthenticated == true)
+{ <partial name="_EmailAddressDialog" /> }
 <script src="~/js/sign-in-evidence.js" asp-append-version="true" defer></script>
 <script src="~/js/view-preferences.js" asp-append-version="true" defer></script>
 <script src="~/js/collapsible-sections.js" asp-append-version="true" defer></script>
@@ -69,6 +74,8 @@
 <script src="~/js/url-investigation.js" asp-append-version="true" defer></script>
 <script src="~/js/ip-reputation.js" asp-append-version="true" defer></script>
 <script src="~/js/investigation-navigation.js" asp-append-version="true" defer></script>
+<script src="~/js/event-inspector-modal.js" asp-append-version="true" defer></script>
+<script src="~/js/email-addresses.js" asp-append-version="true" defer></script>
 <script src="~/js/site.js" asp-append-version="true" defer></script>
 <script src="~/js/email-summary.js" asp-append-version="true" defer></script>
 <script src="~/js/email-display-name.js" asp-append-version="true" defer></script>

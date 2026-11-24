@@ -1,6 +1,12 @@
 @model FileAccessSnapshot
+@{ var sharedWith = Bifrost.Services.FileSharing.CompactSummary(Model); }
 <div class="file-access-snapshot">
+@if (Model.Status != "not-checked") {
+<div class="file-sharing-summary" role="group" aria-label="File sharing" tabindex="0" title="Shared with: @sharedWith"><strong>Shared with:</strong> @sharedWith</div>
+}
+@if (Model.Provider != "Google Drive" || Model.Status != "available") {
 <p class="@(Model.Status is "unavailable" or "partial" ? "warning-text" : "file-note")">@Model.Message</p>
+}
 @if (Model.Status != "not-checked") { <p class="file-note">Checked <time data-cache-time datetime="@Model.CheckedAt.ToString("O")">@Model.CheckedAt.ToString("u")</time> using @Model.Provider.</p> }
 @if (Model.Name is not null || Model.CreatedAt is not null || Model.Owners?.Count > 0) {
 <dl class="file-provider-facts">
@@ -11,10 +17,11 @@
 </dl>
 }
 @if (Model.Permissions.Count > 0) {
-<div class="file-table-scroll"><table><thead><tr><th>Principal</th><th>Permission</th></tr></thead><tbody>
+<div class="file-table-scroll"><table><thead><tr><th>Who has access</th><th>What they can do</th></tr></thead><tbody>
 @foreach (var permission in Model.Permissions) {
-<tr><td>@permission.Principal<small>@permission.Type</small></td><td>@permission.Role<small>@permission.Scope</small>
-@if (permission.ExpiresAt is { } expiry) { <small>Expires <time data-cache-time datetime="@expiry.ToString("O")">@expiry.ToString("u")</time></small> }
+var description = Bifrost.Services.FileSharing.Describe(permission);
+<tr><td>@description.Audience<small>@permission.Type</small></td><td><strong>@(permission.ExpiresAt <= Model.CheckedAt ? "Expired permission" : description.Access)</strong><small>@description.Detail</small><small>@permission.Role · @permission.Scope</small>
+@if (permission.ExpiresAt is { } expiry) { <small>@(expiry <= Model.CheckedAt ? "Expired" : "Expires") <time data-cache-time datetime="@expiry.ToString("O")">@expiry.ToString("u")</time></small> }
 </td></tr>
 }
 </tbody></table></div>

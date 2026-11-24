@@ -61,6 +61,9 @@ internal static class CheckRunner
         Check(local["Authentication:EntraEnabled"] == "true" && local["Adlumin:TenantId"] == "separate-adlumin-tenant" &&
             local.Count == 7, ".env maps provider credentials separately and ignores secret IDs");
         Check(LocalEnvironment.Parse("# empty").Count == 0, "empty .env does not enable authentication");
+        var driveDomains = LocalEnvironment.Parse("GOOGLE_DRIVE_OWNER_DOMAINS=example.org, school.example\nGOOGLE_DRIVE_DELEGATED_USER=reports@example.org");
+        Check(driveDomains["GoogleDrive:OwnerDomains:0"] == "example.org" && driveDomains["GoogleDrive:OwnerDomains:1"] == "school.example" &&
+            driveDomains["GoogleDrive:DelegatedUser"] == "reports@example.org", "Drive owner domains bind separately from investigator sign-in domains");
         Check(LocalEnvironment.Parse("IPInfo_API=literal-key")["IpInfo:ApiKey"] == "literal-key" &&
             LocalEnvironment.Parse("IPINFO_API_KEY=canonical-key")["IpInfo:ApiKey"] == "canonical-key",
             "IPinfo supports the existing .env key name and the documented alias");
@@ -116,10 +119,12 @@ internal static class CheckRunner
         MicrosoftSecurityChecks.Run(Check);
         EmailNavigationChecks.Run(Check);
         await FileInvestigationChecks.Run(Check);
+        FileSharingChecks.Run(Check);
         await UserEvidenceChecks.Run(Check);
         UserBehaviorChecks.Run(Check);
         await InvestigationTypeChecks.Run(Check);
         await EmailMessageChecks.Run(Check);
+        EmailDeliveryChecks.Run(Check);
         await EmailSourceChecks.Run(Check);
         await PhishingChecks.Run(Check);
         await ViewPreferenceChecks.Run(Check);
@@ -419,6 +424,12 @@ internal static class CheckRunner
             "inspector email action posts to Email Investigation with antiforgery protection and the exact evidence window");
         var emailPivotHtml = await (await TypePost("email", EmailField("Query.Kind"), "Invoice review", EmailField("Query.Hours"),
             EmailField("Query.Start"), EmailField("Query.End"), "Subject")).Content.ReadAsStringAsync();
+        var addressForm = System.Text.RegularExpressions.Regex.Match(customHtml, "<form[^>]*id=\"email-address-form\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        string AddressField(string name) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(addressForm, "name=\"" + name + "\"[^>]*value=\"([^\"]*)\"").Groups[1].Value);
+        Check(addressForm.Contains("action=\"/investigate/email\"") && addressForm.Contains("method=\"post\"") && AddressField("__RequestVerificationToken").Length > 0 &&
+            AddressField("Query.Kind") == "Email" && AddressField("Query.EmailField") == "SenderOrRecipient" && AddressField("Query.Hours") == "0" &&
+            DateTimeOffset.Parse(AddressField("Query.Start")) == customStart && DateTimeOffset.Parse(AddressField("Query.End")) == customEnd &&
+            emailPivotHtml.Contains("id=\"email-address-dialog\""), "shared email-address confirmation is available on results and posts sender-or-recipient searches with antiforgery and exact evidence bounds");
         Check(emailPivotHtml.Contains("<h1>Email Investigation</h1>") && emailPivotHtml.Contains("id=\"email-results-title\"") &&
             emailPivotHtml.Contains("value=\"Subject\" selected=\"selected\"") && emailPivotHtml.Contains("Invoice review") && !emailPivotHtml.Contains("id=\"investigate-selected-email\""),
             "inspector email search opens the subject results list without recursively offering the user-only action");

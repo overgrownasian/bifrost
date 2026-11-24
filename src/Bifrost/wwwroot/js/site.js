@@ -133,11 +133,12 @@
         rows.forEach(row => {
             const selected = row.dataset.eventId === state.selected;
             row.classList.toggle("selected", selected);
-            row.setAttribute("aria-pressed", selected);
+            row.querySelector(".event-select").setAttribute("aria-pressed", selected);
         });
         document.getElementById("inspector-empty").hidden = !!event;
         document.getElementById("inspector-content").hidden = !event;
-        document.querySelector(".inspector").scrollTop = 0;
+        document.getElementById("open-event-inspector").disabled = !event;
+        document.getElementById("inspector-content").parentElement.scrollTop = 0;
         setText("inspector-position", event ? (data.isDemo ? "Sample record" : signIns.sourceLabel(event)) : "Select an event");
         if (!event) return;
         window.BifrostEvidenceLocker?.select(document.getElementById("save-selected-evidence"), event, [sourceData]);
@@ -240,12 +241,15 @@
         };
         rows = events.map(event => {
             const outside = event.outsideSourceIps || [];
-            const row = element("button", null, "event-row" + (event.isSnapshot ? " snapshot-row" : "") + (outside.length ? " network-outside" : ""));
-            row.type = "button"; row.dataset.eventId = event.id; row.setAttribute("aria-pressed", "false");
+            const row = element("div", null, "event-row" + (event.isSnapshot ? " snapshot-row" : "") + (outside.length ? " network-outside" : ""));
+            row.tabIndex = -1; row.dataset.eventId = event.id;
             const date = new Date(event.timestamp), validTime = event.timestamp && Number.isFinite(date.getTime());
             const time = element("time", validTime ? clockFormat.format(date) : "Unknown", "event-time");
             if (validTime) { time.dateTime = event.timestamp; time.title = formatTime(event.timestamp); }
             time.append(element("small", validTime ? dayFormat.format(date) : "No time"));
+            const select = element("button", null, "event-select event-time");
+            select.type = "button"; select.setAttribute("aria-pressed", "false");
+            select.setAttribute("aria-label", "Inspect event: " + event.title + ", " + formatTime(event.timestamp)); select.append(time);
             const marker = element("span", null, "timeline-marker " + event.severity); marker.setAttribute("aria-hidden", "true");
             const copy = element("span", null, "event-copy"), detail = element("small", null);
             detail.append(document.createTextNode(event.provider || event.source.replaceAll("_", " ")), element("span", "/"),
@@ -262,7 +266,7 @@
             if (relays.length) copy.append(element("span", window.BifrostReputation.relayLabel(data.ipDetails[relays[0]]) + ": " + relays.join(", "), "private-relay-label"));
             const matchedLists = [...new Set(window.BifrostReputation.listed(event.ips, data).flatMap(ip => data.ipReputations[ip].matches.map(match => match.source)))];
             if (matchedLists.length) copy.append(element("span", "IP List Match: " + matchedLists.join(", "), "reputation-flag"));
-            row.append(time, marker, copy, element("span", event.severity, "severity " + event.severity));
+            row.append(select, marker, copy, element("span", event.severity, "severity " + event.severity));
             return row;
         });
         eventList.replaceChildren(...rows.map((row, index) => caseSelection?.wrap(row, events[index]) ?? row));
@@ -331,10 +335,11 @@
             button.classList.toggle("active", button.dataset.kind === state.kind);
             button.setAttribute("aria-pressed", button.dataset.kind === state.kind);
         });
-        document.querySelectorAll(".entity-node[type='button']").forEach(node => {
+        document.querySelectorAll(".entity-node").forEach(node => {
             const selected = state.entity?.type === node.dataset.type && state.entity?.value === node.dataset.value;
             node.classList.toggle("active", selected);
-            node.setAttribute("aria-pressed", selected);
+            const control = node.matches("button") ? node : node.querySelector("button[type='button']");
+            control?.setAttribute("aria-pressed", selected);
         });
         document.querySelectorAll(".chart-bar").forEach(bar => {
             bar.classList.toggle("active", Number(bar.dataset.bucket) === state.bucket);
@@ -346,6 +351,12 @@
     eventList.addEventListener("click", event => {
         const row = event.target.closest(".event-row");
         if (row) selectEvent(byId.get(row.dataset.eventId), true);
+    });
+    window.BifrostEventInspectorModal.bind(id => {
+        const event = byId.get(id);
+        if (!event) return false;
+        selectEvent(event);
+        return true;
     });
     document.getElementById("timeline-previous").addEventListener("click", () => { state.page--; applyFilters(false); });
     document.getElementById("timeline-next").addEventListener("click", () => { state.page++; applyFilters(false); });
@@ -364,7 +375,7 @@
         applyFilters();
     }
     document.getElementById("clear-filters").addEventListener("click", clearFilters);
-    document.getElementById("subject-node")?.addEventListener("click", clearFilters);
+    document.getElementById("show-all-relationships")?.addEventListener("click", clearFilters);
     document.querySelectorAll("[data-detail-tab]").forEach(button => button.addEventListener("click", () => {
         const raw = button.dataset.detailTab === "raw";
         state.detailTab = raw ? "raw" : "evidence";
@@ -437,6 +448,12 @@
             state.entity = state.entity?.value === value && state.entity?.type === type ? null : { value, type };
             applyFilters();
         });
+        if (type === "users" && window.BifrostEmailAddresses.valid(value)) {
+            const card = document.createElement("div"), address = document.createElement("span");
+            card.className = button.className; card.dataset.type = type; card.dataset.value = value;
+            address.textContent = value; button.firstChild.remove(); button.className = "entity-account-action";
+            card.append(address, button); return card;
+        }
         return button;
     }
     function drawConnections() {

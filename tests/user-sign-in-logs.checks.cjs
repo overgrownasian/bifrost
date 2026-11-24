@@ -84,16 +84,17 @@ check('table starts collapsed, renders no rows until expanded and exposes partia
 });
 check('compact records navigate to the same evidence, preserve missing values and safely render identity text', () => {
     const record = get('user-sign-in-records').children[0].children[0]; record.handlers.click();
-    assert.equal(selected.id, 'event-104'); assert.equal(record.tag, 'button');
-    assert.match(record.children[2].textContent, /^<img src=x onerror=alert\(1\)>/);
-    assert.equal(record.children[2].children.length, 0);
-    assert.equal(record.children[0].children[0].textContent, 'Application not reported');
-    assert.equal(record.children[3].children[1].children[1].textContent, '—');
-    assert.match(record.attributes['aria-label'], /Go to sign-in timeline entry/);
+    assert.equal(selected.id, 'event-104'); assert.equal(record.tag, 'div');
+    assert.match(record.children[1].textContent, /^<img src=x onerror=alert\(1\)>/);
+    assert.equal(record.children[1].children.length, 0);
+    assert.equal(record.children[0].children[0].children[0].textContent, 'Application not reported');
+    assert.equal(record.children[2].children[1].children[1].textContent, '—');
+    assert.match(record.children[0].attributes['aria-label'], /Go to sign-in timeline entry/);
+    assert.equal(record.children[0].tag, 'button'); // Identity sits outside this control so email actions can be siblings.
     const populated = get('user-sign-in-records').children[1].children[0];
-    assert.equal(populated.children[3].children[0].children[1].textContent, '192.0.2.12');
-    assert.equal(populated.children[3].children[3].children[1].textContent, 'Windows10 / Chrome 157');
-    assert.equal(populated.children[4].textContent, 'Error code: 0');
+    assert.equal(populated.children[2].children[0].children[1].textContent, '192.0.2.12');
+    assert.equal(populated.children[2].children[3].children[1].textContent, 'Windows10 / Chrome 157');
+    assert.equal(populated.children[3].textContent, 'Error code: 0');
 });
 check('rows retain original identity for timeline navigation and render untrusted values as text', () => {
     const first = get('user-sign-in-rows').children[0]; first.handlers.click();
@@ -124,7 +125,7 @@ check('compact sorting shares date order, table headers and pagination without l
     sort.value = 'application'; sort.handlers.change();
     assert.equal(get('user-sign-in-columns').children[3].attributes['aria-sort'], 'ascending');
     assert.match(get('user-sign-in-status').textContent, /1–100 of 105/);
-    assert.equal(get('user-sign-in-records').children[0].children[0].children[0].children[0].textContent, 'Focus');
+    assert.equal(get('user-sign-in-records').children[0].children[0].children[0].children[0].children[0].textContent, 'Focus');
 });
 check('empty or already expanded panels render the appropriate empty state without a fetch', () => {
     nodes.clear(); get('user-sign-in-logs').open = true;

@@ -64,3 +64,22 @@ main.investigation-page{padding-top:14px}
 @media(max-width:1050px){.network-range-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.network-range-row .remove-network-range{justify-self:start}}
 @media(min-width:1051px){.network-range-row:not(:first-child) label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}}
 @media(max-width:520px){.network-range-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:16px 0}.network-settings-actions button{width:100%}}
+.email-delivery-badge{display:inline-block;justify-self:start;max-width:100%;padding:3px 8px;border:1px solid #685436;border-radius:4px;background:#332b22;color:var(--amber);font:600 11px/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+.event-inspector-open{overflow:hidden}
+.email-address-open{overflow:hidden}
+.email-address-link{display:inline;padding:0;border:0;border-radius:2px;background:transparent;color:var(--cyan);font:inherit;line-height:inherit;text-align:inherit;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.email-address-link:hover{color:var(--text)}.email-address-link:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.event-select,.entity-account-action,.user-sign-in-record-select{padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}
+.event-select:focus-visible,.entity-account-action:focus-visible,.user-sign-in-record-select:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.event-row,.user-sign-in-record{cursor:pointer}.entity-account-action,.user-sign-in-record-select{display:block;width:100%}
+.subject-node>.subject-glyph{padding:0;cursor:pointer}.url-users th>.email-address-link{display:block;margin-bottom:5px}
+@media print{.email-address-link{color:inherit;text-decoration:none}}
+.event-inspector-dialog{width:94vw;height:92dvh;max-width:none;max-height:calc(100dvh - 24px);padding:0;margin:auto;border:1px solid #335369;border-radius:8px;background:var(--surface);color:var(--text);box-shadow:0 24px 80px #0009}
+.event-inspector-dialog[open]{display:flex;flex-direction:column}
+.event-inspector-dialog::backdrop{background:#020a13c9}
+.event-inspector-dialog>.section-heading{flex:none;border-bottom:1px solid var(--line);padding:14px 22px}
+.event-inspector-dialog .secondary-button{font-size:13px;padding:8px 16px}
+.event-inspector-dialog-body{flex:1;min-height:0;overflow:auto;padding-bottom:20px;scrollbar-color:#335369 var(--surface);scrollbar-width:thin}
+.event-inspector-dialog .detail-fields{grid-template-columns:160px minmax(0,1fr);font-size:13px}
+.event-inspector-dialog #raw-json{max-height:none;font-size:13px}
+@media(max-width:600px){.event-inspector-dialog{width:calc(100vw - 20px);height:calc(100dvh - 24px)}.event-inspector-dialog .detail-fields{grid-template-columns:100px minmax(0,1fr)}}

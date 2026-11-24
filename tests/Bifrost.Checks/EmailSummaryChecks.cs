@@ -323,6 +323,38 @@ internal static class EmailSummaryChecks
             rejected.Headers.Add("Cookie", cookie);
             check((await web.SendAsync(rejected)).StatusCode == HttpStatusCode.BadRequest, "email link investigation cannot bypass antiforgery protection");
         }
+        cache.SaveEmailSummary(owner, saved.Id, message.Key, summary with {
+            Links = [new("https://docs.google.com/document/d/CaseSensitiveDocument/edit?usp=sharing", "Test", "Body")],
+            Clicks = [new("alex@example.com", "https://example.sharepoint.com/:w:/r/sites/Research/Shared%20Documents/Plan.docx?web=1", "Allowed", End, "Test")] });
+        var fileHtml = await (await Post(saved.Id, message.Key)).Content.ReadAsStringAsync();
+        var fileForms = System.Text.RegularExpressions.Regex.Matches(fileHtml, "<form[^>]*class=\"email-file-investigation\"[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(match => match.Value).ToArray();
+        check(fileForms.Length == 2 && fileHtml.Contains("Investigate URL") &&
+            System.Text.RegularExpressions.Regex.Matches(fileHtml, "class=\"email-link-investigation\"").Count == 2,
+            "reported Google and clicked SharePoint links offer file investigation alongside URL investigation");
+        foreach (var form in fileForms)
+        {
+            var fields = System.Text.RegularExpressions.Regex.Matches(form, "name=\"([^\"]+)\"[^>]*value=\"([^\"]*)\"")
+                .ToDictionary(match => match.Groups[1].Value, match => WebUtility.HtmlDecode(match.Groups[2].Value));
+            check(form.Contains("action=\"/investigate/file\"") && fields["Query.Kind"] == "File" && fields["Query.Hours"] == "0" &&
+                fields["__RequestVerificationToken"].Length > 0 && DateTimeOffset.Parse(fields["Query.Start"]) == result.Start &&
+                DateTimeOffset.Parse(fields["Query.End"]) == result.End &&
+                fields["Query.Account"] is "CaseSensitiveDocument" or "https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx",
+                "file pivots post native file identity and the email's original time range with antiforgery protection");
+            using var pivot = new HttpRequestMessage(HttpMethod.Post, "/investigate/file") { Content = new FormUrlEncodedContent(fields) };
+            pivot.Headers.Add("Cookie", cookie);
+            var opened = await web.SendAsync(pivot);
+            var id = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(opened.Headers.Location?.OriginalString.Split('?').Last() ?? "")["investigation"].ToString();
+            var investigated = cache.Get(owner, id, InvestigationKind.File);
+            check(opened.StatusCode == HttpStatusCode.Redirect && investigated?.Query.Account == fields["Query.Account"] &&
+                investigated.Result.Start == result.Start && investigated.Result.End == result.End,
+                "email file buttons open file investigations with the same time window");
+            fields.Remove("__RequestVerificationToken");
+            using var rejected = new HttpRequestMessage(HttpMethod.Post, "/investigate/file") { Content = new FormUrlEncodedContent(fields) };
+            rejected.Headers.Add("Cookie", cookie);
+            check((await web.SendAsync(rejected)).StatusCode == HttpStatusCode.BadRequest, "email file pivots reject missing antiforgery tokens");
+        }
+        cache.SaveEmailSummary(owner, saved.Id, message.Key, summary);
         var nameCard = System.Text.RegularExpressions.Regex.Match(html, "<button[^>]*data-display-name=\"([^\"]*)\"[^>]*>");
         var literalName = WebUtility.HtmlDecode(nameCard.Groups[1].Value);
         check(nameCard.Success && nameCard.Value.Contains("type=\"button\"") && nameCard.Value.Contains("&lt;review&gt;") &&

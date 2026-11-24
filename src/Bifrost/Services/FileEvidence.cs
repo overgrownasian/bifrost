@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bifrost.Models;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Bifrost.Services;
 
@@ -26,6 +28,33 @@ public static class FileEvidence
             "Microsoft 365" when host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase) || host is "onedrive.live.com" => location,
             _ => null
         };
+    }
+    public static string? LinkSearchValue(string? value)
+    {
+        if (WebUrl(value) is not { } url) return null;
+        var uri = new Uri(url);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        string? Parameter(string key) => query.TryGetValue(key, out var values) && values.Count == 1 ? values[0] : null;
+        if (uri.Host is "docs.google.com" or "drive.google.com")
+        {
+            var pattern = uri.Host == "docs.google.com"
+                ? @"^/(?:document|spreadsheets|presentation|drawings)/(?:u/\d+/)?d/([^/]+)(?:/|$)"
+                : @"^/file/(?:u/\d+/)?d/([^/]+)(?:/|$)";
+            var match = Regex.Match(uri.AbsolutePath, pattern);
+            var id = match.Success ? Uri.UnescapeDataString(match.Groups[1].Value) :
+                uri.Host == "drive.google.com" && uri.AbsolutePath is "/open" or "/uc" ? Parameter("id") : null;
+            return id is { Length: >= 5 and <= 256 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? id : null;
+        }
+        if (!uri.Host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase)) return null;
+        var path = Regex.Replace(uri.AbsolutePath, @"^/:[wxbpuv]:/r/", "/", RegexOptions.IgnoreCase);
+        if (Regex.IsMatch(path, @"/_layouts/(?:15/)?(?:Doc|WopiFrame)\.aspx$", RegexOptions.IgnoreCase))
+            return Guid.TryParse(Parameter("sourcedoc"), out var nativeId) && nativeId != Guid.Empty ? nativeId.ToString("D") : null;
+        // Opaque sharing tokens and folder/site links do not establish a file ID or path.
+        if (path.Contains("/:") || path.Contains("/_layouts/", StringComparison.OrdinalIgnoreCase) ||
+            path.Contains("/Forms/", StringComparison.OrdinalIgnoreCase)) return null;
+        var leaf = Uri.UnescapeDataString(path.Split('/')[^1]);
+        if (!leaf.Contains('.') || leaf.EndsWith(".aspx", StringComparison.OrdinalIgnoreCase) || leaf.Any(c => char.IsControl(c) || c is '/' or '\\')) return null;
+        return WebUrl(uri.GetLeftPart(UriPartial.Authority) + path);
     }
     private static string? GoogleDocumentUrl(string? id, string? type)
     {

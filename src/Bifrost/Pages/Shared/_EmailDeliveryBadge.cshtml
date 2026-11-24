@@ -1,0 +1,5 @@
+@model Bifrost.Services.EmailDeliveryOutcome
+@if (Bifrost.Services.EmailDelivery.Badge(Model) is { } badge)
+{
+<strong class="email-delivery-badge" title="@badge.Description" aria-label="@badge.Label: @badge.Description">@badge.Label</strong>
+}

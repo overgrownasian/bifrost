@@ -18,10 +18,22 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
     private static JsonElement[] Array(JsonElement root, string key) => EventNormalizer.Field(root, key) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray().ToArray() : [];
     private static DateTimeOffset? Date(string? value) => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
         DateTimeStyles.AssumeUniversal, out var date) ? date : null;
+    private string GoogleAccessIdentity => string.IsNullOrWhiteSpace(config["GoogleDrive:DelegatedUser"])
+        ? "Service account (no delegated user)" : config["GoogleDrive:DelegatedUser"]!;
 
-    public async Task<FileAccessSnapshot> LoadAsync(FileIdentity file, CancellationToken cancellationToken)
+    public Task<FileAccessSnapshot> LoadAsync(InvestigatedFile file, CancellationToken cancellationToken)
     {
-        FileAccessSnapshot Unavailable(string message) => new("unavailable", file.Provider, DateTimeOffset.UtcNow, message, []);
+        var observations = file.Observations.Where(item => !item.Failed && !string.IsNullOrWhiteSpace(item.Owner)).ToArray();
+        var latest = observations.Select(item => item.Timestamp).DefaultIfEmpty().Max();
+        var owners = observations.Where(item => item.Timestamp == latest).Select(item => item.Owner!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return LoadAsync(file.Identity, cancellationToken, owners.Length == 1 ? owners[0] : null);
+    }
+
+    public async Task<FileAccessSnapshot> LoadAsync(FileIdentity file, CancellationToken cancellationToken, string? reportedOwner = null)
+    {
+        var checkedAs = file.Provider == "Google Drive" ? GoogleAccessIdentity : null;
+        FileAccessSnapshot Unavailable(string message) => new("unavailable", file.Provider, DateTimeOffset.UtcNow, message, [])
+            { CheckedAs = checkedAs };
         if (access.LocalDemo) return Unavailable("Live permission checks require investigator authentication.");
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(60));
@@ -32,7 +44,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
                     await MicrosoftAsync(file, budget.Token),
                 "Google Drive" => string.IsNullOrWhiteSpace(config["GoogleDrive:ServiceAccountPath"]) ?
                     Unavailable("Google Drive is not configured. Set GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH and, for delegated access, GOOGLE_DRIVE_DELEGATED_USER. Authorize the drive.metadata.readonly scope.") :
-                    await GoogleAsync(file, budget.Token),
+                    await GoogleAsync(file, reportedOwner, identity => checkedAs = identity, budget.Token),
                 _ => Unavailable("Current permission checks are supported for Microsoft 365 and Google Drive files.")
             };
         }
@@ -69,16 +81,34 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await client.SendAsync(request, ct);
+        if (!microsoft && response.StatusCode == HttpStatusCode.Forbidden && await GoogleApiError(response, ct) is { } googleError)
+            throw new ProviderException(googleError, googleError.Contains("insufficientFilePermissions", StringComparison.Ordinal));
         if (!response.IsSuccessStatusCode) throw new ProviderException(response.StatusCode switch {
             HttpStatusCode.Forbidden => microsoft
                 ? "Microsoft denied the file lookup. Grant the Graph app Sites.Read.All application permission with admin consent, or configure equivalent selected-site access."
-                : "Google denied the file lookup. Check Drive API access, drive.metadata.readonly delegation, and whether the configured account can access this file.",
+                : "Google denied the file lookup. Check Drive API access, drive.metadata.readonly delegation, and whether the lookup account can access this file.",
             HttpStatusCode.NotFound => "The provider could not find this file at its recorded identity or location. It may have moved, been deleted, or be inaccessible to the configured account.",
             HttpStatusCode.TooManyRequests => "The provider is rate limiting file lookups. Retry later.",
             _ => "The provider could not complete the file lookup. Audit evidence remains available."
-        });
+        }, !microsoft && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         return json.RootElement.Clone();
+    }
+    private static async Task<string?> GoogleApiError(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (body.Length > 8192) return null;
+            using var json = JsonDocument.Parse(body);
+            var error = EventNormalizer.Field(json.RootElement, "error");
+            var reasons = Array(error, "errors").Concat(Array(error, "details")).Select(item => Text(item, "reason")).ToArray();
+            if (reasons.Any(reason => reason is "accessNotConfigured" or "SERVICE_DISABLED"))
+                return "Google Drive API is disabled in the service account's Google Cloud project. Enable Google Drive API (drive.googleapis.com) under APIs & Services, allow the change to propagate, then check current access again. Domain-wide delegation alone does not enable the API.";
+            return reasons.Contains("insufficientFilePermissions")
+                ? "Google reports insufficient file permissions for the lookup account (insufficientFilePermissions). Verify the file owner and Workspace owner-domain configuration." : null;
+        }
+        catch (JsonException) { return null; }
     }
     private static string? Next(JsonElement root, string endpoint, HashSet<string> visited)
     {
@@ -137,9 +167,13 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
                 var roles = string.Join(", ", Array(permission, "roles").Select(value => value.GetString()));
                 var scope = EventNormalizer.Field(permission, "inheritedFrom").ValueKind == JsonValueKind.Object ? "Inherited" : "Direct";
                 var expires = Date(Text(permission, "expirationDateTime"));
+                if (expires == DateTimeOffset.MinValue) expires = null;
+                var hasLink = EventNormalizer.Field(permission, "link").ValueKind == JsonValueKind.Object;
                 var link = Text(permission, "link.scope");
-                if (link is not null) permissions.Add(new(link == "anonymous" ? "Anyone with the link" : link == "organization" ? "People in the organization with the link" : "Specific people link",
-                    "Sharing link", Text(permission, "link.type") ?? roles, scope, expires));
+                if (hasLink) permissions.Add(new(link == "anonymous" ? "Anyone with the link" : link == "organization" ? "People in the organization with the link" :
+                    link == "existingAccess" ? "People who already have access" : link == "users" ? "Specific people link" : "Sharing link — audience not reported",
+                    "Sharing link", Text(permission, "link.type") ?? roles, scope, expires)
+                    { LinkScope = link, PreventsDownload = EventNormalizer.Field(permission, "link.preventsDownload").ValueKind == JsonValueKind.True });
                 var identities = Array(permission, "grantedToIdentitiesV2").Concat(Array(permission, "grantedToIdentities")).ToList();
                 foreach (var key in new[] { "grantedToV2", "grantedTo" })
                     if (EventNormalizer.Field(permission, key) is { ValueKind: JsonValueKind.Object } identity) identities.Add(identity);
@@ -149,7 +183,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
                         if (EventNormalizer.Field(identity, kind) is { ValueKind: JsonValueKind.Object } principal)
                             permissions.Add(new(Text(principal, "email", "loginName", "displayName", "id") ?? "Unnamed principal", kind, roles, scope, expires));
                 }
-                if (identities.Count == 0 && link is null)
+                if (identities.Count == 0 && !hasLink)
                     permissions.Add(new(Text(permission, "invitation.email") ?? "Principal not returned", "Permission", roles, scope, expires));
             }
             next = Next(response, endpoint, visited);
@@ -166,7 +200,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
         location.Host.Equals(drive.Host, StringComparison.OrdinalIgnoreCase) &&
         Uri.UnescapeDataString(location.AbsolutePath).StartsWith(Uri.UnescapeDataString(drive.AbsolutePath).TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
 
-    private async Task<string> GoogleToken(CancellationToken ct)
+    private async Task<string> GoogleToken(CancellationToken ct, string? delegatedUser = null)
     {
         var path = config["GoogleDrive:ServiceAccountPath"]!;
         if (!System.IO.Path.IsPathFullyQualified(path) || new FileInfo(path).Length > 64 * 1024) throw new ProviderException("Google Drive credentials must be a bounded service-account JSON file at an absolute server path.");
@@ -180,9 +214,11 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
             ["aud"] = "https://oauth2.googleapis.com/token", ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             ["exp"] = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds()
         };
-        if (config["GoogleDrive:DelegatedUser"] is { Length: > 0 } subject)
+        if ((delegatedUser ?? config["GoogleDrive:DelegatedUser"]) is { Length: > 0 } subject)
         {
             if (InvestigationSearch.ValidationError(subject, InvestigationKind.Email) is not null) throw new ProviderException("Configure a valid delegated Google Drive account.");
+            if (subject.EndsWith(".gserviceaccount.com", StringComparison.OrdinalIgnoreCase))
+                throw new ProviderException("GoogleDrive:DelegatedUser must be an existing Google Workspace user's primary email, not the service-account email from the key file.");
             claims["sub"] = subject;
         }
         string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -192,45 +228,142 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
         using var client = clients.CreateClient("FileProviders");
         using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer", ["assertion"] = assertion });
         using var response = await client.PostAsync("https://oauth2.googleapis.com/token", body, ct);
-        if (!response.IsSuccessStatusCode) throw new ProviderException("Google authorization failed. Check the service account, delegated user, and approved drive.metadata.readonly scope.");
+        if (!response.IsSuccessStatusCode)
+        {
+            var context = claims.TryGetValue("sub", out var delegated) ? " Delegated user: " + delegated + "." :
+                " No delegated user is configured; Bifrost is authenticating as the service account.";
+            throw new ProviderException(await GoogleAuthorizationError(response, ct) + context);
+        }
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         return Token(json.RootElement);
     }
-    private async Task<FileAccessSnapshot> GoogleAsync(FileIdentity file, CancellationToken ct)
+    private static async Task<string> GoogleAuthorizationError(HttpResponseMessage response, CancellationToken ct)
+    {
+        var fallback = $"Google authorization failed (HTTP {(int)response.StatusCode}). Check the service account, delegated user, and approved drive.metadata.readonly scope.";
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (body.Length > 8192) return fallback;
+            using var json = JsonDocument.Parse(body);
+            var code = Text(json.RootElement, "error");
+            var description = Text(json.RootElement, "error_description") ?? "";
+            // Classify known errors without exposing provider text, which could echo credentials or assertions.
+            var reason = code switch {
+                "unauthorized_client" => "Verify that the numeric client_id from this service-account key is authorized for https://www.googleapis.com/auth/drive.metadata.readonly in the delegated user's Workspace domain. New delegation can take up to 24 hours to propagate.",
+                "access_denied" => "The requested scope was denied. Check domain-wide delegation for https://www.googleapis.com/auth/drive.metadata.readonly and the Workspace service-access policy.",
+                "admin_policy_enforced" => "A Workspace administrator policy blocked this authorization. Review API access controls for the service account and delegated user.",
+                "invalid_grant" when description.Contains("Not a valid email", StringComparison.OrdinalIgnoreCase) || description.Contains("Invalid email or User ID", StringComparison.OrdinalIgnoreCase)
+                    => "The delegated user was not recognized. Use an existing Google Workspace user's primary email in the domain that authorized delegation.",
+                "invalid_grant" when description.Contains("Invalid JWT Signature", StringComparison.OrdinalIgnoreCase)
+                    => "Google rejected the key signature. Verify the key belongs to this service account and has not been deleted, disabled, or expired.",
+                "invalid_grant" when description.Contains("reasonable timeframe", StringComparison.OrdinalIgnoreCase) || description.Contains("short-lived token", StringComparison.OrdinalIgnoreCase)
+                    => "Google rejected the token timestamps. Check and synchronize the Bifrost server's UTC date and time.",
+                "invalid_grant" => "Google rejected the authentication assertion. Verify the delegated user's primary email, the active service-account key, and the Bifrost server's UTC clock.",
+                "invalid_client" => "Google rejected the service-account identity or authentication assertion. Verify client_email and private_key belong to the same active service account.",
+                "deleted_client" => "The Google authentication client was deleted. Configure an active service account and its key.",
+                "disabled_client" => "The Google authentication client or key is disabled. Check the service account and key status in Google Cloud.",
+                "invalid_scope" => "Google rejected the requested scope. Bifrost requests https://www.googleapis.com/auth/drive.metadata.readonly; verify that exact scope is authorized.",
+                "org_internal" => "Google restricted this client to its organization. Verify the service account and delegated user belong to the intended organization.",
+                _ => null
+            };
+            return reason is null ? fallback : $"Google authorization failed ({code}). {reason}";
+        }
+        catch (JsonException) { return fallback; }
+    }
+    private string? GoogleOwner(string? email)
+    {
+        if (email is null || InvestigationSearch.ValidationError(email, InvestigationKind.Email) is not null ||
+            email.EndsWith(".gserviceaccount.com", StringComparison.OrdinalIgnoreCase)) return null;
+        var domain = email[(email.LastIndexOf('@') + 1)..];
+        var configured = (config.GetSection("GoogleDrive:OwnerDomains").Get<string[]>() ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+        var domains = configured.Length > 0 ? configured : [GoogleAccessIdentity.Split('@').Last()];
+        return domains.Any(allowed => Uri.CheckHostName(allowed) == UriHostNameType.Dns && domain.Equals(allowed, StringComparison.OrdinalIgnoreCase)) ? email : null;
+    }
+
+    private async Task<FileAccessSnapshot> GoogleAsync(FileIdentity file, string? reportedOwner, Action<string> checkingAs, CancellationToken ct)
     {
         if (file.DocumentId is null || !Regex.IsMatch(file.DocumentId, @"^[a-zA-Z0-9_-]{5,256}$")) throw new ProviderException("A Google document ID is required for current-permissions lookup.");
+        var checkedAs = GoogleAccessIdentity;
         var token = await GoogleToken(ct);
         var endpoint = Google + Esc(file.DocumentId);
-        var item = await Get(endpoint + "?supportsAllDrives=true&fields=id,name,webViewLink,createdTime,owners(emailAddress,displayName),trashed", token, false, ct);
-        if (Text(item, "id") != file.DocumentId) throw new ProviderException("Google returned a different document ID.");
+        var metadataUrl = endpoint + "?supportsAllDrives=true&fields=id,name,webViewLink,createdTime,owners(emailAddress,displayName),trashed,driveId";
+        async Task<JsonElement> Metadata(string? expectedOwner = null)
+        {
+            var metadata = await Get(metadataUrl, token, false, ct);
+            if (Text(metadata, "id") != file.DocumentId) throw new ProviderException("Google returned a different document ID.");
+            var owners = Array(metadata, "owners").Select(owner => Text(owner, "emailAddress")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (expectedOwner is not null && (Text(metadata, "driveId") is not null ||
+                owners.Length != 1 || !string.Equals(owners[0], expectedOwner, StringComparison.OrdinalIgnoreCase)))
+                throw new ProviderException("Google did not confirm the selected account as this file's current owner. Its sharing permissions were not queried; refresh the file evidence and retry.");
+            return metadata;
+        }
+        async Task UseOwner(string owner)
+        {
+            checkedAs = owner;
+            checkingAs(owner);
+            token = await GoogleToken(ct, owner);
+        }
+        JsonElement item;
+        try { item = await Metadata(); }
+        catch (ProviderException error) when (error.CanRetryAsOwner && GoogleOwner(reportedOwner) is { } owner &&
+            !owner.Equals(checkedAs, StringComparison.OrdinalIgnoreCase))
+        {
+            // Audit owners are hints only: verify current ownership before reading permissions.
+            await UseOwner(owner);
+            item = await Metadata(owner);
+        }
         var permissions = new List<FilePermission>();
+        FileAccessSnapshot Snapshot(string status, string message) => new(status, "Google Drive", DateTimeOffset.UtcNow,
+            message + (EventNormalizer.Field(item, "trashed").ValueKind == JsonValueKind.True ? " This file is currently in the trash." : ""),
+            permissions.Distinct().Take(1000).ToArray(), Date(Text(item, "createdTime")), Text(item, "name"), Text(item, "webViewLink"),
+            Array(item, "owners").Select(owner => Text(owner, "emailAddress", "displayName")).OfType<string>().ToArray())
+            { CheckedAs = checkedAs };
         string? next = null;
         var limited = false;
         var visited = new HashSet<string>();
-        for (var page = 0; page < 10; page++)
+        var ownerEmails = Array(item, "owners").Select(owner => Text(owner, "emailAddress")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var currentOwner = Text(item, "driveId") is null && ownerEmails.Length == 1 ? GoogleOwner(ownerEmails[0]) : null;
+        var identityNote = currentOwner is not null ? " Checked using the file owner's delegated identity." :
+            Text(item, "driveId") is not null ? " Shared-drive files have no individual owner; checked using the configured account." :
+            ownerEmails.Length == 1 ? " The owner is outside the configured Workspace owner domains or is not a valid Workspace user; checked using the configured account." :
+            " Google did not return one identifiable owner; checked using the configured account.";
+        try
         {
-            var response = await Get(endpoint + "/permissions?supportsAllDrives=true&pageSize=100&fields=nextPageToken,permissions(id,type,emailAddress,domain,displayName,role,expirationTime,permissionDetails(inherited,inheritedFrom),deleted)" +
-                (next is null ? "" : "&pageToken=" + Esc(next)), token, false, ct);
-            foreach (var permission in Array(response, "permissions"))
+            if (currentOwner is not null && !currentOwner.Equals(checkedAs, StringComparison.OrdinalIgnoreCase))
             {
-                if (EventNormalizer.Field(permission, "deleted").ValueKind == JsonValueKind.True) continue;
-                var type = Text(permission, "type") ?? "Unknown";
-                permissions.Add(new(type == "anyone" ? "Anyone" : Text(permission, "emailAddress", "domain", "displayName", "id") ?? "Unnamed principal",
-                    type, Text(permission, "role") ?? "Not reported",
-                    Array(permission, "permissionDetails").Any(detail => EventNormalizer.Field(detail, "inherited").ValueKind == JsonValueKind.True) ? "Inherited" : "Direct / inheritance not reported",
-                    Date(Text(permission, "expirationTime"))));
+                await UseOwner(currentOwner);
+                item = await Metadata(currentOwner);
             }
-            next = Text(response, "nextPageToken");
-            if (permissions.Count >= 1000) { limited = next is not null || permissions.Count > 1000; break; }
-            if (next is null) break;
-            if (next.Length > 8192 || !visited.Add(next)) throw new ProviderException("Google returned an invalid or repeated permission page.");
+            for (var page = 0; page < 10; page++)
+            {
+                var response = await Get(endpoint + "/permissions?supportsAllDrives=true&pageSize=100&includePermissionsForView=published&fields=nextPageToken,permissions(id,type,emailAddress,domain,displayName,role,allowFileDiscovery,view,expirationTime,permissionDetails(inherited,inheritedFrom),deleted)" +
+                    (next is null ? "" : "&pageToken=" + Esc(next)), token, false, ct);
+                foreach (var permission in Array(response, "permissions"))
+                {
+                    if (EventNormalizer.Field(permission, "deleted").ValueKind == JsonValueKind.True) continue;
+                    var type = Text(permission, "type") ?? "Unknown";
+                    permissions.Add(new(type == "anyone" ? "Anyone" : Text(permission, "emailAddress", "domain", "displayName", "id") ?? "Unnamed principal",
+                        type, Text(permission, "role") ?? "Not reported",
+                        Array(permission, "permissionDetails").Any(detail => EventNormalizer.Field(detail, "inherited").ValueKind == JsonValueKind.True) ? "Inherited" : "Direct / inheritance not reported",
+                        Date(Text(permission, "expirationTime"))) {
+                            AllowFileDiscovery = EventNormalizer.Field(permission, "allowFileDiscovery") is { ValueKind: JsonValueKind.True or JsonValueKind.False } discovery ? discovery.GetBoolean() : null,
+                            View = Text(permission, "view")
+                        });
+                }
+                next = Text(response, "nextPageToken");
+                if (permissions.Count >= 1000) { limited = next is not null || permissions.Count > 1000; break; }
+                if (next is null) break;
+                if (next.Length > 8192 || !visited.Add(next)) throw new ProviderException("Google returned an invalid or repeated permission page.");
+            }
         }
-        return new(next is null && !limited ? "available" : "partial", "Google Drive", DateTimeOffset.UtcNow,
+        catch (ProviderException error)
+        {
+            return Snapshot("partial", "File metadata was retrieved, but the permission list could not be verified. " + error.Message);
+        }
+        return Snapshot(next is null && !limited ? "available" : "partial",
             (next is null && !limited ? "Permissions returned by Google Drive." : "Permission results reached the limit; coverage is partial.") +
-            " Group membership is not expanded. Visibility is limited to the configured account." +
-            (EventNormalizer.Field(item, "trashed").ValueKind == JsonValueKind.True ? " This file is currently in the trash." : ""),
-            permissions.Distinct().Take(1000).ToArray(), Date(Text(item, "createdTime")), Text(item, "name"), Text(item, "webViewLink"),
-            Array(item, "owners").Select(owner => Text(owner, "emailAddress", "displayName")).OfType<string>().ToArray());
+            identityNote + " Group membership is not expanded. Visibility is limited to the lookup account.");
     }
-    private sealed class ProviderException(string message) : Exception(message);
+    private sealed class ProviderException(string message, bool canRetryAsOwner = false) : Exception(message)
+    { public bool CanRetryAsOwner { get; } = canRetryAsOwner; }
 }

@@ -51,7 +51,8 @@ public static class LocalEnvironment
         }
         if (values.Any(entry => entry.Key.StartsWith("AzureAd:") && !string.IsNullOrWhiteSpace(entry.Value)))
             values["Authentication:EntraEnabled"] = "true";
-        foreach (var (key, section) in new[] { ("GOOGLE_AUTH_DOMAINS", "GoogleAuthentication:AllowedDomains"), ("GOOGLE_INVESTIGATORS", "GoogleAuthentication:Investigators") })
+        foreach (var (key, section) in new[] { ("GOOGLE_AUTH_DOMAINS", "GoogleAuthentication:AllowedDomains"), ("GOOGLE_INVESTIGATORS", "GoogleAuthentication:Investigators"),
+            ("GOOGLE_DRIVE_OWNER_DOMAINS", "GoogleDrive:OwnerDomains") })
             if (source[key] is { } list)
                 foreach (var (entry, index) in list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select((entry, index) => (entry, index)))
                     values[section + ":" + index] = entry;

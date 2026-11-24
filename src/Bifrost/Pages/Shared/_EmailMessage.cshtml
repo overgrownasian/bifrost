@@ -24,7 +24,7 @@ else
 <details class="email-identifiers"><summary>Message identifiers and search evidence (@email.EventIds.Length @(email.EventIds.Length == 1 ? "record" : "records"))</summary><dl class="email-message-facts">
 @if (email.Subjects.Length > 1) { <dt>Reported subjects</dt><dd>@string.Join("; ", email.Subjects)</dd> }
 @if (email.NetworkIds.Length > 0) { <dt>Network message ID</dt><dd>@string.Join("; ", email.NetworkIds)</dd> }
-@if (email.InternetIds.Length > 0) { <dt>Internet message ID</dt><dd>@string.Join("; ", email.InternetIds)</dd> }
+@if (email.InternetIds.Length > 0) { <dt>Internet message ID</dt><dd data-no-email-links>@string.Join("; ", email.InternetIds)</dd> }
 </dl></details>
 @if (!email.HasMessageId) { <p class="warning-text">No message ID was reported. This record is shown separately; matching subjects do not establish the same message.</p> }
 </section>

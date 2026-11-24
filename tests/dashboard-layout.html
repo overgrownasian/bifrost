@@ -8,6 +8,12 @@
 <section id="connected" class="panel" data-dashboard-widget="connected-evidence"><div class="section-heading"><h2 id="relationships-title">Connected evidence</h2></div><p id="original-evidence">Original evidence</p><input id="retained-input" value="Keep me"><section id="nested-section"><h3 id="nested-title">Nested evidence</h3><p>Nested evidence body</p></section><p id="hidden-evidence" hidden>Provider-hidden evidence</p></section>
 <section id="behavior" class="panel" data-dashboard-widget="user-behavior"><div class="section-heading"><h2 id="behavior-title">User behavior</h2></div><p>Actions</p></section></div>
 <details id="user-sign-in-logs" class="panel" data-dashboard-widget="sign-in-logs"><summary class="section-heading"><h2>Sign-in logs</h2></summary><input id="native-input" value="Existing log"></details>
-<div class="evidence-workbench"><section id="timeline" class="panel" data-dashboard-widget="timeline"><div class="section-heading"><h2 id="timeline-title">Investigation timeline</h2></div><button id="evidence-action">Inspect original evidence</button></section><aside id="inspector" class="inspector panel" data-dashboard-widget="inspector"><div class="section-heading"><h2 id="inspector-title">Event inspector</h2></div><p>Selected evidence</p></aside></div></div>
+<div class="evidence-workbench"><section id="timeline" class="timeline panel" data-dashboard-widget="timeline"><div class="section-heading"><h2 id="timeline-title">Investigation timeline</h2></div>
+<div class="timeline-controls"><div class="segmented"><button>All records</button><button>Activity</button><button>Detections</button></div></div>
+<div id="fixture-events" class="event-list"><button id="evidence-action" class="event-row">Inspect original evidence</button></div>
+<nav id="fixture-pagination" class="timeline-pagination" aria-label="Timeline pages"><button class="secondary-button">Previous</button><span>Page 1 of 2</span><button class="secondary-button">Next</button></nav>
+<div id="fixture-empty" class="empty-state" hidden><h3>No events match these filters</h3></div>
+<div id="fixture-timeline-foot" class="timeline-foot"><span>Matching evidence</span><span>Source records scanned</span></div>
+</section><aside id="inspector" class="inspector panel" data-dashboard-widget="inspector"><div class="section-heading"><h2 id="inspector-title">Event inspector</h2></div><p>Selected evidence</p></aside></div></div>
 <div data-no-collapse><h1>Layout checks</h1><p id="check-status" role="status">Running…</p><ol id="check-results"></ol></div>
 </main></body></html>

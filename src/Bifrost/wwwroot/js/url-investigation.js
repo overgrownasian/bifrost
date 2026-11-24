@@ -40,7 +40,12 @@
             button.textContent = user.account || "No user reported";
             button.setAttribute("aria-pressed", String(user.account ? state.entity?.type === "users" && state.entity.value.toLowerCase() === user.account.toLowerCase() : state.behavior === "unattributed"));
             button.title = "Filter timeline to " + button.textContent;
-            button.addEventListener("click", () => selectUser(user.account)); cell.append(button); row.append(cell);
+            button.addEventListener("click", () => selectUser(user.account));
+            if (window.BifrostEmailAddresses?.valid(user.account)) {
+                const address = document.createElement("span"); address.textContent = user.account; cell.append(address);
+                button.textContent = "Filter timeline"; button.setAttribute("aria-label", "Filter timeline to " + user.account);
+            }
+            cell.append(button); row.append(cell);
             for (const value of [user.request, user.click, user.blocked, user.last ? formatTime(user.last) : "Not reported"]) {
                 const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
             }

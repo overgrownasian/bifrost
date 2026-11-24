@@ -7,14 +7,27 @@
 }
 @if (unavailable is null)
 {
+<div class="email-link-actions">
 <form method="post" asp-page="/Index" asp-route-kind="url" class="email-link-investigation">
 <input type="hidden" name="Query.Kind" value="URL" />
 <input type="hidden" name="Query.Account" value="@Model.Account" />
 <input type="hidden" name="Query.Hours" value="0" />
 <input type="hidden" name="Query.Start" value="@Model.Start!.Value.ToString("O")" />
 <input type="hidden" name="Query.End" value="@Model.End!.Value.ToString("O")" />
-<button type="submit" class="secondary-button" aria-label="Investigate @Model.Account" title="Search this URL in Bifrost using the email investigation's time range">Investigate</button>
+<button type="submit" class="secondary-button" aria-label="Investigate URL @Model.Account" title="Search this URL in Bifrost using the email investigation's time range">Investigate URL</button>
 </form>
+@if (Bifrost.Services.FileEvidence.LinkSearchValue(Model.Account) is { } fileSearch)
+{
+<form method="post" asp-page="/Index" asp-route-kind="file" class="email-file-investigation">
+<input type="hidden" name="Query.Kind" value="File" />
+<input type="hidden" name="Query.Account" value="@fileSearch" />
+<input type="hidden" name="Query.Hours" value="0" />
+<input type="hidden" name="Query.Start" value="@Model.Start!.Value.ToString("O")" />
+<input type="hidden" name="Query.End" value="@Model.End!.Value.ToString("O")" />
+<button type="submit" class="secondary-button" aria-label="Investigate file @Model.Account" title="Search this file's ID or path in Bifrost using the email investigation's time range">Investigate file</button>
+</form>
+}
+</div>
 }
 else
 {

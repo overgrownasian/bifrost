@@ -132,6 +132,8 @@ internal static class EmailMessageChecks
         var events = Enumerable.Range(0, 52).Select(index => EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new {
             Id = "email-route-" + index, Operation = "TIMailData", Subject = "Budget <review> & plans",
             NetworkMessageId = "message-" + (index == 51 ? 0 : index), P1Sender = "sender@example.net", SenderDisplayName = "Casey <Sender>",
+            DeliveryAction = index is 1 or 2 ? "Blocked" : index is 3 or 4 ? "Delivered" : null,
+            LatestDeliveryLocation = index == 2 ? "Inbox/Folder" : index == 4 ? "Quarantine" : null,
             Recipients = new[] { "recipient" + index + "@example.com" }, Urls = new[] { "https://example.test/review?a=1&b=2" }, timewritten = end.AddMinutes(-index)
         }), "endpoint_data", new())).ToArray();
         var result = new InvestigationResult(query.Account, end.AddDays(-1), end, false, events, [], 52) { NetworkPolicyVersion = networkVersion };
@@ -139,6 +141,9 @@ internal static class EmailMessageChecks
         var path = "/investigate/email?investigation=" + saved.Id;
         var response = await get(path);
         var html = await response.Content.ReadAsStringAsync();
+        check(System.Text.RegularExpressions.Regex.Matches(html, "class=\"email-delivery-badge\"").Count == 2 &&
+            html.Contains(">Blocked at delivery</strong>") && html.Contains(">Mixed delivery: includes blocked</strong>"),
+            "email list renders blocked and mixed-delivery tags without tagging delivered or unknown messages");
         check(response.StatusCode == HttpStatusCode.OK && html.Contains("id=\"email-results-title\"") && !html.Contains("id=\"investigation-data\"") &&
             html.Contains("Budget &lt;review&gt; &amp; plans") && html.Contains("value=\"Subject\" selected=\"selected\"") &&
             html.Contains("Page 1 of 2"), "email result route restores search mode, escapes subjects and shows a paginated message list before the workbench");

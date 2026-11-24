@@ -59,23 +59,61 @@ membership or a guarantee of effective access under every conditional policy.
 
 ## Data connections
 
+For the complete Google Cloud, Workspace, and IIS configuration steps, see
+[Google Drive setup](google-drive-setup.md).
+
 - Microsoft: the existing Graph connection, with Sites.Read.All application
   permission and admin consent for site/library resolution and permission reads.
   Selected-site grants can be provisioned instead by the organization. The app
   resolves a recorded SharePoint/OneDrive URL within its document library, then
   checks the returned native document ID before reading permissions. If a file
   moved and its old path no longer resolves, current access stays unverified.
-- Google: enable the Drive API and configure GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH
+- Google: enable the Drive API and configure `GoogleDrive:ServiceAccountPath`
   (an absolute JSON key path outside the repository/deployment) and optionally
-  GOOGLE_DRIVE_DELEGATED_USER. For domain-wide delegation, authorize
+  `GoogleDrive:DelegatedUser`. Local development `.env` aliases are
+  `GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH` and `GOOGLE_DRIVE_DELEGATED_USER`.
+  `GoogleDrive:OwnerDomains` (local `GOOGLE_DRIVE_OWNER_DOMAINS`, comma-separated)
+  allows delegation to file owners in the organization's primary and secondary
+  Workspace domains; it defaults to the configured delegated user's domain.
+  For domain-wide delegation, authorize
   https://www.googleapis.com/auth/drive.metadata.readonly for the service account's
-  client ID. The fixed delegated account must have access to the file. Google
-  sign-in credentials alone do not provide this data access.
+  client ID. Bifrost uses Google's current owner for the permission lookup. When
+  initial metadata is inaccessible, it can try the latest unambiguous successful
+  audit owner, verifying current ownership and file ID before reading permissions.
+  External owners and shared drives retain the configured account's access.
+  The lookup identity is retained internally. Google sign-in credentials alone do not
+  provide this data access.
 - Provider checks are user initiated, limited to 60 seconds and 1,000 returned
   permission rows. Snapshots stay in the investigator-owned navigation cache and
   display the check time. No file contents are retrieved or sharing changed.
 
+The highlighted **Shared with:** line summarizes the current permission entries:
+anyone with the link, a specific Google domain, everyone in the Microsoft
+organization with the link, or specific recipients. Each audience keeps its own
+view, comment, edit, or management role. A public viewing grant never promotes
+an organization editing grant to public editing. Google `allowFileDiscovery`
+distinguishes searchable sharing from link-only sharing; missing values remain
+unknown. Published-version permissions are requested and labeled separately
+from source-file access. Microsoft existing-access links grant no new access.
+
+The detailed list retains provider roles and adds readable descriptions, group
+membership limits, link download restrictions, and expiry. Permissions expired
+at the check time are excluded from the summary. Partial, denied, empty, and
+unrecognized-audience results cannot establish that a file is private. Even a
+complete result summarizes the returned permission entries, not expanded group
+membership or every provider policy affecting effective access.
+
+Email reported and clicked links offer **Investigate file** alongside **Investigate
+URL** when the link contains a Google document ID, a SharePoint document GUID, or
+a direct SharePoint file path. Both searches preserve the email investigation's
+time range. File searches use the document identity to find Adlumin audit evidence;
+they do not open the linked document. Folder/site links, published Google links,
+and opaque sharing tokens without a recoverable file identity retain URL
+investigation only.
+
 References: [Microsoft file permissions](https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions),
 [Microsoft site resolution](https://learn.microsoft.com/en-us/graph/api/site-getbypath),
 [Google permissions](https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions/list),
+[Google permission fields](https://developers.google.com/workspace/drive/api/reference/rest/v3/permissions),
+[Microsoft sharing links](https://learn.microsoft.com/en-us/graph/api/resources/sharinglink),
 [Google service accounts](https://developers.google.com/identity/protocols/oauth2/service-account).

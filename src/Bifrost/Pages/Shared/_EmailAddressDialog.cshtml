@@ -1,0 +1,19 @@
+@{
+    var start = ViewData["EmailAddressStart"] as DateTimeOffset?;
+    var end = ViewData["EmailAddressEnd"] as DateTimeOffset?;
+    var hasWindow = start is not null && end is not null;
+}
+<dialog id="email-address-dialog" class="ip-investigation-dialog" aria-labelledby="email-address-title" aria-describedby="email-address-description" data-no-collapse data-no-email-links>
+<form method="post" asp-page="/Index" asp-route-kind="email" id="email-address-form">
+<h2 id="email-address-title">Begin an email investigation?</h2>
+<p id="email-address-preview" class="ip-investigation-address"></p>
+<p id="email-address-description">Search Adlumin emails where this address is the sender or a recipient, @(hasWindow ? "using this investigation's time window." : "over the last 24 hours.")</p>
+<input type="hidden" name="Query.Kind" value="Email" />
+<input type="hidden" name="Query.EmailField" value="SenderOrRecipient" />
+<input type="hidden" name="Query.Account" id="email-address-account" />
+<input type="hidden" name="Query.Hours" value="@(hasWindow ? 0 : 24)" />
+<input type="hidden" name="Query.Start" value="@start?.ToString("O")" />
+<input type="hidden" name="Query.End" value="@end?.ToString("O")" />
+<div class="ip-investigation-actions"><button type="button" class="secondary-button" id="cancel-email-address" autofocus>Cancel</button><button type="submit" class="primary-button" id="confirm-email-address">Yes, investigate email</button></div>
+</form>
+</dialog>

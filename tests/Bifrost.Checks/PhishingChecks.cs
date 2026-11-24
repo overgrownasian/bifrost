@@ -106,6 +106,8 @@ internal static class PhishingChecks
         }
         var response = await Get(path + "?investigation=" + saved.Id);
         var html = await response.Content.ReadAsStringAsync();
+        check(Regex.Matches(html, "class=\"email-delivery-badge\"").Count == 1 && html.Contains(">Blocked at delivery</strong>"),
+            "phishing records tag explicit delivery blocks without tagging user reports or post-delivery reclassification");
         check(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true && html.Contains("Phishing Investigation") &&
             !html.Contains("href=\"/investigate/shared-document-phishing\"") && html.Contains("User reports") && html.Contains("Provider detections") && html.Contains("Other records"),
             "new phishing workbench replaces the guide navigation with protected report, detection and review results");

@@ -1,6 +1,6 @@
 @page
 @model IndexModel
-@{ ViewData["Title"] = Model.Type.Label; ViewData["InvestigationKind"] = Model.Type.Kind; ViewData["MainClass"] = "investigation-page"; }
+@{ ViewData["Title"] = Model.Type.Label; ViewData["InvestigationKind"] = Model.Type.Kind; ViewData["MainClass"] = "investigation-page"; ViewData["EmailAddressStart"] = Model.Result?.Start; ViewData["EmailAddressEnd"] = Model.Result?.End; }
 <div class="investigation-toolbar" data-no-collapse>
 <header class="investigation-heading">
 <h1>@Model.Type.Label</h1>
@@ -87,7 +87,7 @@ else { <span class="warning-text">Blocklist unavailable</span> }
 {
 <section class="relationships panel" aria-labelledby="relationships-title" data-dashboard-widget="connected-evidence">
 <div class="section-heading"><h2 id="relationships-title">Connected evidence</h2><span>Co-occurrence in matching records</span></div>
-<div id="relationship-graph" class="relationship-graph" data-investigation-kind="@Model.Type.Slug"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="@(Model.Type.Kind is InvestigationKind.IP or InvestigationKind.URL or InvestigationKind.Device ? "user-nodes" : "device-nodes")"></div><button type="button" class="subject-node" id="subject-node" aria-label="Show all relationships"><span class="subject-glyph" aria-hidden="true">◇</span><strong>@Model.Type.SubjectLabel</strong><small>@(Model.SelectedMessage?.Subject ?? result.Account)</small></button><div class="node-column" id="@(Model.Type.Kind == InvestigationKind.IP ? "device-nodes" : "ip-nodes")"></div></div>
+<div id="relationship-graph" class="relationship-graph" data-investigation-kind="@Model.Type.Slug"><svg class="connection-lines" aria-hidden="true"></svg><div class="node-column" id="@(Model.Type.Kind is InvestigationKind.IP or InvestigationKind.URL or InvestigationKind.Device ? "user-nodes" : "device-nodes")"></div><div class="subject-node" id="subject-node"><button type="button" class="subject-glyph" id="show-all-relationships" aria-label="Show all relationships">◇</button><strong>@Model.Type.SubjectLabel</strong><small>@(Model.SelectedMessage?.Subject ?? result.Account)</small></div><div class="node-column" id="@(Model.Type.Kind == InvestigationKind.IP ? "device-nodes" : "ip-nodes")"></div></div>
 <div class="graph-caption"><span>@if(Model.Type.Kind is InvestigationKind.IP or InvestigationKind.URL or InvestigationKind.Device){<span><i class="legend-dot user"></i>User/account </span>}@if(Model.Type.Kind is not (InvestigationKind.URL or InvestigationKind.Device)){<span><i class="legend-dot device"></i>Device </span>}<i class="legend-dot ip"></i>IP address <span id="reputation-graph-legend" hidden><i class="legend-dot reputation"></i>IP list match</span></span><span>@(Model.Type.Kind == InvestigationKind.Device ? "Select a user to investigate or an IP to filter events" : "Select a node to filter events")</span></div>
 <details id="more-entities" hidden><summary>All related entities</summary><div id="entity-list"></div></details>
 </section>
@@ -137,6 +137,10 @@ else if (Model.Type.Kind != InvestigationKind.File)
 <partial name="_EventInspector" />
 </div>
 </div>
+<dialog id="event-inspector-dialog" class="event-inspector-dialog" aria-labelledby="event-inspector-dialog-title">
+<header class="section-heading" data-no-collapse><h2 id="event-inspector-dialog-title">Event inspector</h2><button type="button" class="secondary-button" id="close-event-inspector" autofocus>Close</button></header>
+<div id="event-inspector-dialog-body" class="event-inspector-dialog-body"></div>
+</dialog>
 <partial name="_IpInvestigationDialog" model="result" />
 @if (Model.Type.Kind == InvestigationKind.Device)
 {

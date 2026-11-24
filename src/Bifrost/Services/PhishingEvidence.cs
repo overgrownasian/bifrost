@@ -112,7 +112,7 @@ public static class PhishingEvidence
         if (value.ValueKind == JsonValueKind.Array)
             foreach (var child in value.EnumerateArray()) foreach (var scalar in Scalars(child)) yield return scalar;
     }
-    private static IEnumerable<string> NamedValues(JsonElement value, string name, int depth = 0)
+    internal static IEnumerable<string> NamedValues(JsonElement value, string name, int depth = 0)
     {
         if (depth > 16) yield break;
         if (value.ValueKind == JsonValueKind.Object)

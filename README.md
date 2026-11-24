@@ -7,6 +7,16 @@ C#, CSS and plain JavaScript. The sidebar provides Phishing, User, Device, IP, U
 File Investigation, plus Evidence locker and Connections. Entity investigations use the shared
 timeline, raw evidence inspector, local times and network filters.
 
+Double-click a timeline event to open its inspector in a large modal, or choose
+**Large view** in the inspector header. Single-click still selects an event in the
+dashboard. **Close** or Escape returns to the investigation; evidence tabs and
+actions remain available in the modal.
+
+Displayed email addresses open a confirmation to start an **Email Investigation**
+using **Sender or recipient** in Adlumin and the loaded investigation's time window.
+Pages without an investigation window use the last 24 hours. This includes dynamically
+loaded summaries and permissions. Original JSON, URLs and editable inputs stay intact.
+
 **Phishing Investigation** replaces the shared-document guide in the sidebar. Search a time
 window for Microsoft and Google user reports, provider detections, and related submission
 reviews. Filter by provider and record type, expand original evidence, and investigate
@@ -1331,6 +1341,9 @@ store integration. For environment variables, use double underscores:
 | MicrosoftGraph__TenantId | Optional separate Microsoft data app tenant GUID |
 | MicrosoftGraph__ClientId | Optional separate Microsoft data app client GUID |
 | MicrosoftGraph__ClientSecret | Optional separate Microsoft data app secret |
+| GoogleDrive__ServiceAccountPath | Absolute path to the Google Drive service-account JSON key |
+| GoogleDrive__DelegatedUser | Initial Workspace account for file-owner discovery |
+| GoogleDrive__OwnerDomains__0 | Workspace domain eligible for file-owner delegation; add indexed entries for secondary domains |
 | Adlumin__TenantId | Adlumin tenant ID |
 | Adlumin__ApiKey | API key |
 | Adlumin__PaginationMode | Verified contract: Page or Scroll |

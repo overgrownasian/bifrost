@@ -27,6 +27,7 @@ else
 {
 <li class="email-result-row">
 <div class="email-result-identity">
+<partial name="_EmailDeliveryBadge" model="email.Delivery" />
 @if (Model.Saved is { } saved)
 {
 <a class="email-message-link" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@saved.Id" asp-route-message="@email.Key" asp-route-emailPage="@Model.EmailPage">@email.Subject</a>

@@ -10,7 +10,8 @@
 .email-link-list li{padding:10px 12px;border-left:2px solid var(--cyan);background:var(--raised);min-width:0}
 .email-link-list code{display:block;font-size:12px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
 .email-link-list small{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:5px}
-.email-link-investigation{margin-top:10px}.email-link-investigation .secondary-button{padding:7px 12px;font-size:12px}
+.email-link-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.email-link-actions form{margin:0}
+.email-link-investigation{margin-top:10px}.email-link-investigation .secondary-button,.email-file-investigation .secondary-button{padding:7px 12px;font-size:12px}
 .email-link-investigation small{display:block;color:var(--muted);margin-top:5px}
 .email-click-result{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .email-result-head,.email-result-row{display:grid;grid-template-columns:minmax(220px,2fr) minmax(160px,1fr) 180px;gap:24px}

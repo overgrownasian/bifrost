@@ -1,7 +1,7 @@
 @page "/investigate/phishing"
 @model PhishingModel
 @using Bifrost.Services
-@{ ViewData["Title"] = "Phishing Investigation"; ViewData["MainClass"] = "investigation-page phishing-page"; }
+@{ ViewData["Title"] = "Phishing Investigation"; ViewData["MainClass"] = "investigation-page phishing-page"; ViewData["EmailAddressStart"] = Model.Result?.Start; ViewData["EmailAddressEnd"] = Model.Result?.End; }
 <link rel="stylesheet" href="~/css/phishing-investigation.css" asp-append-version="true" />
 <div class="investigation-toolbar" data-no-collapse>
 <header class="investigation-heading"><h1>Phishing Investigation</h1><div class="connection-state"><span class="status-dot @(Model.IsDemo ? "demo" : "")"></span>@(Model.IsDemo ? "Demo environment" : "Microsoft and Google evidence")</div></header>
@@ -48,7 +48,7 @@
     if (target is null && record.Email.Recipients.FirstOrDefault(address => InvestigationSearch.ValidationError(address, InvestigationKind.Email, EmailSearchField.Recipient) is null) is { } recipient)
         target = new EmailSearchTarget(nameof(EmailSearchField.Recipient), recipient);
 <article class="phishing-record">
-<div class="phishing-record-heading collapse-heading"><div><span class="phishing-kind">@record.Provider / @record.Category</span><h3>@(record.Email.Subject ?? record.Signal)</h3></div><time data-cache-time datetime="@item.Timestamp?.ToString("O")">@(item.Timestamp?.ToString("u") ?? "Time not reported")</time></div>
+<div class="phishing-record-heading collapse-heading"><div><span class="phishing-kind">@record.Provider / @record.Category</span><h3>@(record.Email.Subject ?? record.Signal)</h3><partial name="_EmailDeliveryBadge" model="record.Email.Delivery" /></div><time data-cache-time datetime="@item.Timestamp?.ToString("O")">@(item.Timestamp?.ToString("u") ?? "Time not reported")</time></div>
 <p>@record.Signal</p>
 <dl class="phishing-facts"><div><dt>Reported reason</dt><dd>@record.Reason</dd></div><div><dt>Provider verdict / status</dt><dd>@record.Verdict</dd></div><div><dt>Reported by</dt><dd>@(record.Reporter ?? "Not recorded")</dd></div><div><dt>Sender</dt><dd>@(record.Email.Senders.Length == 0 ? "Not recorded" : string.Join(", ", record.Email.Senders))</dd></div><div><dt>Recipients</dt><dd>@(record.Email.Recipients.Length == 0 ? "Not recorded" : string.Join(", ", record.Email.Recipients))</dd></div></dl>
 @if (target is not null)
