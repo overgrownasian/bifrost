@@ -16,7 +16,8 @@ supporting scripts; the server does not need the source checkout or .NET SDK.
    must resolve back to this server for the health check.
 2. Download and extract the intended CI artifact. Keep `bifrost.zip`,
    `manifest.json`, and the supplied scripts together. An older artifact can use
-   the current `Install-Bifrost.ps1`, `Deploy-Iis.ps1`, and `Test-Package.ps1` from
+   the current `Install-Bifrost.ps1`, `Grant-BifrostAdPermissions.ps1`,
+   `Deploy-Iis.ps1`, and `Test-Package.ps1` from
    `deploy/`. Review and unblock/sign the scripts according to your policy.
 3. Open **64-bit Windows PowerShell 5.1 as administrator**, change to that
    directory, and run:
@@ -29,7 +30,17 @@ The wizard asks for the site hostname, certificate, installation directory,
 organization, Entra app credentials and Adlumin credentials. IPinfo and AbuseIPDB
 keys are optional. It shows the planned changes before asking you to type
 `INSTALL`. Credentials are masked and written only to the restricted server
-configuration, outside releases. It does not import the development `.env`.
+configuration, outside releases. On first startup, managed values are imported into the encrypted Settings database. Create/assign **Bifrost.Admin** alongside Investigator to administer the page. Later edits belong in Settings; see [migration, backups and recovery](settings.md). The installer does not import the development `.env`.
+
+New installations can optionally use an installed/tested gMSA for the application
+pool. After deployment, an optional AD delegation step prompts for the user OU
+and previews the permissions before applying them. It requires the RSAT AD module
+and an operator with rights to delegate that OU; local Administrator alone is
+insufficient. An AD administrator can instead run the included
+`Grant-BifrostAdPermissions.ps1` separately, with `-WhatIf` for a preview.
+See [AD remediation setup](user-remediation.md#delegate-the-user-ou) for existing
+installations and the server settings to merge afterward. Ordinary updates do
+not change AD permissions.
 
 If prerequisites are missing, the first pass enables IIS and installs/repairs the
 Microsoft .NET 10 Hosting Bundle after verifying its checksum and publisher.
@@ -120,8 +131,10 @@ GitHub plan supports the required branch/ruleset protections.
    BIFROST_CONFIG_FILE=D:\Bifrost\config\iis.settings.json
    ```
 
-   The external JSON overrides packaged defaults; environment variables and
-   command-line settings override that JSON. `.env` is loaded only in Development.
+   On first startup, the external JSON overrides packaged defaults; environment
+   variables and command-line settings override that JSON. Managed settings are
+   then imported into the encrypted database, which takes precedence on later
+   starts. Use Settings for subsequent changes. `.env` is loaded only in Development.
    Never put credentials in the published `web.config` or a GitHub artifact.
 6. Give `IIS AppPool\Bifrost` Read/Execute on releases, Read on the configuration
    file, and Modify on the data directory. Restrict configuration, data and backups
@@ -129,7 +142,8 @@ GitHub plan supports the required branch/ruleset protections.
    server volume encryption for stored evidence and backups.
 7. In the production Entra application, register
    `https://<hostname>/signin-oidc` and the required logout callback, assign the
-   `Bifrost.Investigator` role, and grant only the data API permissions needed by
+   `Bifrost.Investigator` role and assign `Bifrost.Admin` to settings administrators,
+   and grant only the data API permissions needed by
    enabled connections. Existing local development redirect URIs stay in the
    development registration. Google investigator login remains supported through
    the documented GoogleAuthentication settings and `/signin-google` callback.

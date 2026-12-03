@@ -1,0 +1,68 @@
+@model Bifrost.Pages.SettingsModel
+<section class="panel setup-section reputation-settings" id="ip-reputation-sources">
+<h2>IP reputation sources</h2>
+<p>Downloaded lists are checked locally during investigations. A match is a lead to review, not proof of compromise. Current intelligence does not establish an IP's reputation at the time of an older event.</p>
+@{ var customState = Model.CustomSources; }
+<details class="custom-source-editor" id="custom-ip-sources">
+<summary>Add custom EDL source <span>@customState.Sources.Length / @Bifrost.Services.CustomIpSources.Limit</span></summary>
+<p>HTTP or HTTPS, including internal servers. One IP, CIDR subnet or start-end IP range per line; comments are supported. Refresh every 5 minutes to 7 days.</p>
+<form method="post" asp-page-handler="SaveCustomSource" class="settings-form" autocomplete="off">
+<input type="hidden" name="CustomVersion" value="@customState.Revision" />
+<partial name="_CustomIpSourceFields" model='new Bifrost.Services.CustomIpSource("", "", "", 60)' />
+<button type="submit" class="primary-button">Add source</button>
+</form></details>
+@if (Model.CustomSourceError is { } customError) { <p class="warning-text" role="alert">@customError</p> }
+@if (Model.ReputationStatus is { } reputationStatus) { <p role="status">@reputationStatus</p> }
+@if (Model.FeedSettingsError is { } settingsError) { <p class="warning-text" role="alert">@settingsError</p> }
+<div class="reputation-feed-list">
+@foreach (var feed in Model.ReputationFeeds.OrderByDescending(f => f.IsCustom))
+{
+var feedStatus = feed.Status is "Current" or "Stale" ? feed.Error is null ? "Available" : "Refresh failed" : feed.Status;
+<section class="reputation-feed"><div class="reputation-feed-heading"><div><h3><a href="@feed.SourceUrl" target="_blank" rel="noopener noreferrer">@feed.Name</a></h3><span class="tag @(feedStatus is "Unavailable" or "Refresh failed" ? "warning-text" : "")">@feedStatus</span> <span>@feed.Entries.ToString("N0") indicators</span></div>
+<div class="reputation-feed-controls">
+<form method="post" asp-page-handler="ToggleReputationSource"><input type="hidden" name="SourceId" value="@feed.Id" /><input type="hidden" name="SourceEnabled" value="@((!feed.Enabled).ToString().ToLowerInvariant())" /><button type="submit" role="switch" aria-checked="@feed.Enabled.ToString().ToLowerInvariant()" aria-label="Use @feed.Name" class="source-toggle" disabled="@(!Model.CanEdit || !feed.CanToggle || Model.FeedSettingsError is not null)"><span class="source-toggle-track" aria-hidden="true"></span>@(feed.Enabled ? "On" : "Off")</button></form>
+@if (feed.Id != "bifrost-managed") {
+<form method="post" asp-page-handler="RefreshReputationSource"><input type="hidden" name="SourceId" value="@feed.Id" /><button type="submit" class="secondary-button" aria-label="Refresh @feed.Name" disabled="@(!Model.CanEdit || !feed.CanRefresh)">Refresh</button></form>
+} else { <span class="muted">Local list · no download</span> }
+</div></div>
+@if (!feed.CanToggle) { <p class="muted">Disabled by server configuration.</p> }
+<p>@feed.Description</p>
+@if (feed.Id != "bifrost-managed") {
+<dl>@if(!feed.IsCustom){<dt>Source published</dt><dd>@if (feed.PublishedAt is { } published) { <time data-reputation-time datetime="@published.ToString("O")">@published.ToString("u")</time> } else { <span>Unavailable</span> }</dd>}<dt>Downloaded</dt><dd>@if (feed.DownloadedAt is { } downloaded) { <time data-reputation-time datetime="@downloaded.ToString("O")">@downloaded.ToString("u")</time> } else { <span>Not downloaded</span> }</dd></dl>
+}
+@if (feed.Error is { } feedError) { <p class="warning-text">@feedError</p> }
+@if (feed.Attribution is { } credit) { <p class="muted">@credit</p> }
+@if (feed.IsCustom && customState.Sources.FirstOrDefault(s => s.Id == feed.Id) is { } custom) {
+<p class="custom-source-schedule">Every @(custom.IntervalMinutes % 1440 == 0 ? $"{custom.IntervalMinutes / 1440} day(s)" : custom.IntervalMinutes % 60 == 0 ? $"{custom.IntervalMinutes / 60} hour(s)" : $"{custom.IntervalMinutes} minutes")
+@if(feed.NextRefreshAt is { } due){<span> · Next check <time data-reputation-time datetime="@due.ToString("O")">@due.ToString("u")</time></span>}else{<span> · Schedule paused</span>}</p>
+<details class="custom-source-editor"><summary>Edit source</summary>
+<form method="post" asp-page-handler="SaveCustomSource" class="settings-form" autocomplete="off">
+<input type="hidden" name="CustomVersion" value="@customState.Revision" />
+<partial name="_CustomIpSourceFields" model="custom" />
+<button type="submit" class="secondary-button">Save source</button>
+</form>
+<form method="post" asp-page-handler="DeleteCustomSource" class="custom-source-remove">
+<input type="hidden" name="CustomVersion" value="@customState.Revision" /><input type="hidden" name="CustomId" value="@custom.Id" />
+<label><input type="checkbox" name="ConfirmRemoval" value="true" required /> Remove this source from Bifrost</label><button type="submit" class="secondary-button">Remove source</button>
+</form></details>
+}
+</section>
+}
+</div>
+@{ var relay = Model.PrivateRelayFeed; var relayStatus = relay.Status is "Current" or "Stale" ? relay.Error is null ? "Available" : "Refresh failed" : relay.Status; }
+<section class="reputation-feed" id="private-relay-source">
+<div class="reputation-feed-heading"><div><h3><a href="@Bifrost.Services.ApplePrivateRelayService.SourceUrl" target="_blank" rel="noopener noreferrer">Apple iCloud Private Relay</a></h3>
+<span class="tag @(relayStatus is "Unavailable" or "Refresh failed" ? "warning-text" : "")">@relayStatus</span><span>@relay.Ranges.ToString("N0") egress ranges</span>
+</div><div class="reputation-feed-controls">
+<form method="post" asp-page-handler="ToggleReputationSource"><input type="hidden" name="SourceId" value="@Bifrost.Services.ApplePrivateRelayService.SourceId" /><input type="hidden" name="SourceEnabled" value="@((relay.Status == "Disabled").ToString().ToLowerInvariant())" /><button type="submit" role="switch" aria-checked="@((relay.Status != "Disabled").ToString().ToLowerInvariant())" aria-label="Use Apple iCloud Private Relay" class="source-toggle" disabled="@(!Model.CanEdit || !Model.CanTogglePrivateRelay || Model.FeedSettingsError is not null)"><span class="source-toggle-track" aria-hidden="true"></span>@(relay.Status == "Disabled" ? "Off" : "On")</button></form>
+<form method="post" asp-page-handler="RefreshReputationSource"><input type="hidden" name="SourceId" value="@Bifrost.Services.ApplePrivateRelayService.SourceId" /><button type="submit" class="secondary-button" aria-label="Refresh Apple iCloud Private Relay" disabled="@(!Model.CanEdit || relay.Status == "Disabled")">Refresh</button></form>
+</div></div>
+@if (!Model.CanTogglePrivateRelay) { <p class="muted">Disabled by server configuration.</p> }
+<p>Network identification. Labels matching IPv4 and IPv6 addresses; refreshed daily.</p>
+@if (relay.DownloadedAt is { } downloadedRelay) { <p class="muted">Downloaded <time data-reputation-time datetime="@downloadedRelay.ToString("O")">@downloadedRelay.ToString("u")</time></p> }
+@if (relay.Error is { } relayError) { <p class="warning-text">@relayError</p> }
+</section>
+<form method="post" asp-page-handler="RefreshReputation"><button type="submit" class="secondary-button" disabled="@(!Model.CanEdit)">Refresh all enabled sources</button></form>
+<p class="muted">Off excludes a source from checks and scheduled/manual refreshes. Changes are saved on the server. Reload an investigation to apply them. Refresh has a five-minute cooldown (15 minutes for TweetFeed); failed downloads retain the last good copy.</p>
+<p class="muted">Schedules run while Bifrost is running, normally within a minute of the due time. Custom URLs are visible only to administrators; URL paths and query tokens are excluded from investigation results.</p>
+</section>

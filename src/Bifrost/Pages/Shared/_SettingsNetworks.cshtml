@@ -1,0 +1,36 @@
+@model Bifrost.Pages.SettingsModel
+<section class="panel setup-section network-settings" id="expected-authentication-networks" aria-labelledby="expected-networks-title">
+<h2 id="expected-networks-title">Named networks</h2>
+<p>Name your IPv4 and IPv6 ranges to recognize them throughout investigations. The most specific matching CIDR wins, including its Internal or External classification.</p>
+@if (Model.StatusMessage is { } status) { <p class="settings-status" role="status">@status</p> }
+@if (Model.NetworkError is { } error) { <div class="notice warning" role="alert">@error</div> }
+<form method="post" asp-page-handler="Networks" class="network-settings-form" id="network-settings-form" aria-describedby="network-settings-help">
+<input type="hidden" asp-for="Version" />
+<div id="network-range-rows">
+@for (var i = 0; i < Model.NetworkRanges.Count; i++)
+{
+<div class="network-range-row">
+<div><label asp-for="NetworkRanges[i].Cidr">CIDR range</label><input asp-for="NetworkRanges[i].Cidr" data-field="Cidr" maxlength="49" spellcheck="false" required readonly="@(!Model.CanEdit)" placeholder="205.124.110.0/24" /></div>
+<div><label asp-for="NetworkRanges[i].Label">Network name</label><input asp-for="NetworkRanges[i].Label" data-field="Label" maxlength="80" required readonly="@(!Model.CanEdit)" placeholder="DMZ Network" /></div>
+<div><label asp-for="NetworkRanges[i].IsInternal">Classification</label><select asp-for="NetworkRanges[i].IsInternal" data-field="IsInternal" required disabled="@(!Model.CanEdit)"><option value="true">Internal</option><option value="false">External</option></select></div>
+<button type="button" class="quiet-button remove-network-range" aria-label="Remove range @(i + 1)" disabled>Remove</button>
+</div>
+}
+</div>
+<p id="network-settings-help"><strong>Internal</strong> ranges count as your network and skip external IP lookups. <strong>External</strong> ranges get a name and still count as outside your network. Private and special-use addresses always stay local and are excluded from the outside-network filter.</p>
+<p>Changes are saved on this server and apply to new investigations. Use up to 128 ranges. Re-run any open investigation after saving.</p>
+<div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+<div class="network-settings-actions"><button type="button" class="secondary-button" id="add-network-range" disabled>Add range</button><button type="submit" class="primary-button" disabled="@(!Model.CanEdit)">Save network ranges</button><span id="network-range-status" role="status" aria-live="polite"></span></div>
+<noscript><p>Enable JavaScript to add or remove rows. You can edit and save existing rows without it.</p></noscript>
+@if (!Model.CanEdit) { <p>Sign in as an investigator to edit the network list. Demo access is read-only.</p> }
+</form>
+@if (Model.CanEdit)
+{
+<template id="network-range-template"><div class="network-range-row">
+<div><label>CIDR range</label><input data-field="Cidr" maxlength="49" spellcheck="false" required placeholder="205.124.110.0/24" /></div>
+<div><label>Network name</label><input data-field="Label" maxlength="80" required placeholder="DMZ Network" /></div>
+<div><label>Classification</label><select data-field="IsInternal" required><option value="true">Internal</option><option value="false">External</option></select></div>
+<button type="button" class="quiet-button remove-network-range">Remove</button>
+</div></template>
+}
+</section>

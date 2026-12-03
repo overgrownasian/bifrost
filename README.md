@@ -2,9 +2,9 @@
 
 **Bridged Identity Framework for Rapid Operational Security**
 
-A security investigation workbench with read-only source connections, built with ASP.NET Core Razor Pages,
+A security investigation workbench with read-only evidence connections and optional, role-restricted user remediation, built with ASP.NET Core Razor Pages,
 C#, CSS and plain JavaScript. The sidebar provides Phishing, User, Device, IP, URL, Email and
-File Investigation, plus Evidence locker and Connections. Entity investigations use the shared
+File Investigation, plus Evidence locker and administrator Settings. Entity investigations use the shared
 timeline, raw evidence inspector, local times and network filters.
 
 Double-click a timeline event to open its inspector in a large modal, or choose
@@ -319,8 +319,7 @@ credentials are configured, use the HTTPS profile.
 
 ## Investigator sign-in: Microsoft Entra
 
-For local development, BIFROST now reads **.env at the repository root** on
-startup. Copy the names in **.env.example**, or use your existing file:
+For the first local startup, BIFROST reads **.env at the repository root** and imports its supported values into encrypted database storage. Later changes belong in **Settings**, restricted to **Bifrost.Admin**. See [administrator Settings, migration and recovery](docs/settings.md). Bootstrap with **.env.example** or your existing file:
 
 ~~~dotenv
 ENTRA_APP_ID=<application-client-guid>
@@ -341,11 +340,7 @@ comments begin with # or ;. Keep comments on their own lines.
 The existing name `IPInfo_API` also maps to the IPinfo key; use one name. If both
 names exist, `IPINFO_API_KEY` takes precedence.
 
-Restart after changing .env, and run the **https** launch profile. .env is ignored
-by Git, is outside the web project/publish output, and is loaded only in
-Development. User Secrets, standard ASP.NET environment variables (for example
-AzureAd__ClientSecret), and command-line configuration override it, in that order.
-Production/IIS continues to use the server configuration described below.
+Once imported, database Settings take precedence for managed fields. Use the Settings forms, then restart the HTTPS development server to apply connection changes. Named networks and feed switches apply immediately. The System category provides verified legacy-file cleanup; the database and protected keys live outside the checkout. See [Settings](docs/settings.md) for bootstrap-only controls and recovery.
 
 Authentication is implemented, including authorization code + PKCE, issuer
 validation through Microsoft.Identity.Web, secure HTTP-only session cookies,
@@ -1001,10 +996,10 @@ event severity and the five threat-list checks retain their independent meaning.
 Apple range membership is network identification, not a threat or trust verdict.
 
 The feed refreshes daily without an API key or sending investigated IPs to Apple.
-Connections shows feed health, range count and download time; **Refresh IP feeds**
-also refreshes Apple with the existing five-minute manual cooldown. The last good
-copy persists under `App_Data/ip-context`, and labels show a stale-feed suffix
-after 48 hours. Cached investigations are reclassified when reopened. The loader
+Connections shows feed health, range count and download time. Apple's own **Refresh**
+button and **Refresh all enabled sources** use a five-minute manual cooldown. The last good
+copy persists under `Storage:DataDirectory/ip-context`.
+Cached investigations are reclassified when reopened. The loader
 limits the feed to 32 MiB / 500,000 CSV rows and indexes ranges by prefix for fast
 IPv4/IPv6 lookups. `ApplePrivateRelay:Enabled=false` disables this identification.
 The current feed does not establish historical routing or the user's original IP.
@@ -1041,7 +1036,21 @@ Matched IPs in Connected evidence and All related entities use orange-yellow
 text, borders and graph links, with an IP list match label and source names
 on hover. The warning remains visible when the IP is selected or filtered.
 
-Connections shows source health, indicator counts, attribution and a refresh button.
+Connections shows source health, indicator counts, attribution, an on/off switch and
+an individual **Refresh** button for each downloaded source. **Refresh all enabled sources**
+updates the enabled feeds together. Turning a source off excludes its matches and
+checked-list count and stops new scheduled/manual downloads. An already running download
+is discarded if its source is off when the result arrives. Saved copies are retained for re-enablement.
+The local Bifrost list has a check toggle but no download button; turning its checks off
+does not change its entries or public EDL feed.
+
+Choices persist in `Storage:DataDirectory/ip-feed-settings.json` and survive restarts
+and application updates. Reopen a cached investigation to apply the current sources
+without fetching its Adlumin records again. Per-provider configuration flags supply
+the initial defaults; saved per-list choices take precedence. The server-wide
+`IpReputation:Enabled=false` and `ApplePrivateRelay:Enabled=false` switches remain hard
+limits and cannot be overridden from Connections.
+
 Background refresh checks Spamhaus and FireHOL hourly,
 blocklist.de and TweetFeed every 30 minutes, IPsum every six hours, and X4B daily.
 Manual refresh has a five-minute minimum interval (15 minutes for TweetFeed).
@@ -1294,6 +1303,9 @@ health check. Have production DNS and a trusted HTTPS certificate ready first.
 See the [installation guide](docs/iis-deployment.md#interactive-installation)
 for prerequisites, Entra callbacks, migration and future GitHub deployments.
 The installer and its supporting scripts are included in new CI artifacts.
+For optional on-premises remediation, the installer can use an existing gMSA and
+offer OU delegation through [Grant-BifrostAdPermissions.ps1](deploy/Grant-BifrostAdPermissions.ps1).
+The helper also runs independently; see [AD delegation setup](docs/user-remediation.md#delegate-the-user-ou).
 
 For manual provisioning:
 
@@ -1424,3 +1436,9 @@ References: [Google OpenID Connect](https://developers.google.com/identity/openi
 [IIS hosting](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/?view=aspnetcore-10.0),
 [Adlumin detections](https://developer.n-able.com/adlumin/reference/get_detections),
 [Adlumin firewall](https://developer.n-able.com/adlumin/reference/get_firewall).
+
+## User remediation
+
+User Investigation includes optional password reset, account enable/disable (including Google suspension/re-enablement) and cloud session revocation. See [user remediation setup](docs/user-remediation.md) for the separate Remediator role, Graph permissions, Google delegation, gMSA setup and audit behavior. The feature defaults to disabled; AD support defaults to enabled when remediation is configured.
+
+File, Email, Device, IP and URL investigations use the same review/confirm/results approach in a movable Response & Remediation panel. File sharing and eligible Google ownership changes, mailbox moves, SentinelOne/Defender isolation, and managed IP/URL EDL changes have separate verified targets and audit results. Configure remote providers under Settings → Response & remediation; new remote write switches default to off. See the [implementation plan](docs/investigation-response-plan.md) and [provider permissions, setup and limits](docs/investigation-response.md).

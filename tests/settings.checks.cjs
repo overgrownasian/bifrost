@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const script=fs.readFileSync('src/Bifrost/wwwroot/js/settings.js','utf8');
+class Element {constructor(){this.listeners={};this.hidden=false;this.value='';this.disabled=false;this.dataset={};}addEventListener(name,fn){this.listeners[name]=fn;}querySelectorAll(){return [];}}
+const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+const search=get('settings-search'),results=get('settings-search-results'),content=get('settings-section-content'),empty=get('settings-search-empty');
+const one=new Element(),two=new Element();one.dataset.settingSearch='Google remediation service-account key';two.dataset.settingSearch='Entra tenant identifier';results.querySelectorAll=()=>[one,two];
+const selector=new Element();selector.dataset.secretTarget='credential';selector.value='keep';const credential=get('credential');
+const form=new Element(),submit=new Element();submit.textContent='Save organization';form.querySelectorAll=()=>[submit];const window=new Element();
+vm.runInNewContext(script,{window,document:{getElementById:get,querySelectorAll:s=>s==='[data-secret-target]'?[selector]:s==='.settings-form'?[form]:[credential]}});
+search.value='Google key';search.listeners.input();assert.equal(one.hidden,false);assert.equal(two.hidden,true);assert.equal(content.hidden,true);assert.equal(results.hidden,false);
+search.value='unmatched';search.listeners.input();assert.equal(empty.hidden,false);
+search.value='';search.listeners.input();assert.equal(results.hidden,true);assert.equal(content.hidden,false);
+search.value='edl';search.listeners.input();const custom=get('custom-ip-sources');custom.tagName='DETAILS';
+results.listeners.click({target:{closest:()=>({hash:'#custom-ip-sources'})}});assert.equal(content.hidden,false);assert.equal(results.hidden,true);assert.equal(search.value,'');assert.equal(custom.open,true,'same-section search reveals and opens a collapsed target before fragment navigation');
+selector.value='replace';selector.listeners.change();assert.equal(credential.disabled,false);assert.equal(credential.required,true);assert.equal(credential.hidden,false);
+credential.value='synthetic secret';selector.value='keep';selector.listeners.change();assert.equal(credential.value,'');assert.equal(credential.disabled,true);assert.equal(credential.hidden,true);
+selector.value='clear';selector.listeners.change();assert.equal(credential.required,false);assert.equal(credential.disabled,true);
+credential.value='synthetic secret';window.listeners.pageshow();assert.equal(credential.value,'','back/forward restoration clears credential fields');
+form.listeners.submit();assert.equal(submit.disabled,true);assert.equal(submit.textContent,'Saving…');
+window.listeners.pageshow();assert.equal(submit.disabled,false);assert.equal(submit.textContent,'Save organization','back navigation restores usable save controls');
+console.log('Settings UI checks passed: cross-category search, explicit credential replacement/removal, back-navigation clearing and duplicate-submit lock.');

@@ -1,0 +1,8 @@
+@model Bifrost.Services.CustomIpSource
+@{ var unit = Model.IntervalMinutes % 1440 == 0 ? 1440 : Model.IntervalMinutes % 60 == 0 ? 60 : 1; var prefix = Model.Id.Length == 0 ? "new-custom" : Model.Id; }
+<input type="hidden" name="CustomId" value="@Model.Id" />
+<div class="settings-fields custom-source-fields">
+<div class="setting-field"><label for="@(prefix)-name">Source name</label><input id="@(prefix)-name" name="CustomName" value="@Model.Name" maxlength="100" required placeholder="Partner threat feed" /></div>
+<div class="setting-field"><label for="@(prefix)-every">Refresh every</label><div class="custom-source-interval"><input id="@(prefix)-every" name="RefreshEvery" type="number" min="1" max="10080" value="@(Model.IntervalMinutes / unit)" required /><select name="RefreshUnit" aria-label="Refresh interval unit for @(Model.Name.Length == 0 ? "new source" : Model.Name)"><option value="1" selected="@(unit == 1)">Minutes</option><option value="60" selected="@(unit == 60)">Hours</option><option value="1440" selected="@(unit == 1440)">Days</option></select></div></div>
+<div class="setting-field setting-wide"><label for="@(prefix)-url">EDL URL</label><input id="@(prefix)-url" name="CustomUrl" value="@Model.Url" type="url" maxlength="4096" required spellcheck="false" autocomplete="off" placeholder="https://feeds.example.org/watchlist.txt" /></div>
+</div>

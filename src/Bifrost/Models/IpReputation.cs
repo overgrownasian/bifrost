@@ -21,7 +21,15 @@ public sealed class AbuseIpDbOptions
 
 public sealed record ReputationFeed(string Id, string Name, string Url, string SourceUrl, string Description,
     string Status, int Entries, DateTimeOffset? PublishedAt, DateTimeOffset? DownloadedAt, DateTimeOffset? AttemptedAt,
-    string? Attribution, string? Error);
+    string? Attribution, string? Error)
+{
+    public bool Enabled => Status != "Disabled";
+    public bool CanToggle { get; init; } = true;
+    public bool CanRefresh => Enabled && Id != "bifrost-managed";
+    public bool IsCustom { get; init; }
+    public int? RefreshMinutes { get; init; }
+    public DateTimeOffset? NextRefreshAt { get; init; }
+}
 public sealed record ReputationMatch(string Source, string SourceUrl, string Indicator, string Description,
     DateTimeOffset? PublishedAt, DateTimeOffset DownloadedAt, bool Stale);
 public sealed record IpReputation(string Ip, string Status, string Message, IReadOnlyList<ReputationMatch> Matches,

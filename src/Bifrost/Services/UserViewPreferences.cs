@@ -17,7 +17,7 @@ public sealed class UserViewPreferences(string directory, AccessMode access)
 {
     public const int MaxBytes = 32768;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly string[] WidgetIds = ["connected-evidence", "user-behavior", "activity", "sign-in-logs", "timeline", "inspector"];
+    private static readonly string[] WidgetIds = ["connected-evidence", "user-behavior", "activity", "user-remediation", "resource-response", "sign-in-logs", "timeline", "inspector"];
     private readonly SemaphoreSlim writeLock = new(1, 1);
 
     public static bool ValidScope(string? scope) => scope is { Length: > 0 and <= 100 } &&

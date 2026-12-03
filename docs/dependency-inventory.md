@@ -9,6 +9,12 @@ This inventory covers the repository and that published IIS package. It does not
 establish what is currently installed or loaded on the production IIS server.
 Refresh it whenever dependencies or deployment infrastructure change.
 
+### Remediation addition — November 25, 2026
+
+Optional user remediation adds a runtime dependency on **Windows PowerShell 5.1 and the RSAT ActiveDirectory module** on the IIS host when on-premises AD support is used. Patch these through Windows/RSAT servicing along with the domain controllers' AD Web Services. The worker can run as a gMSA with OU-scoped delegated rights. Microsoft Graph and Google Admin SDK Directory API add privileged external-service dependencies; their permission and key rotation requirements are in [user remediation setup](user-remediation.md).
+
+No NuGet or browser-library packages were added for remediation. Its audit database uses the existing Microsoft.Data.Sqlite dependency. This addition does not refresh the older vulnerability scan or production-host findings below.
+
 ## What needs patching
 
 | Layer | What Bifrost uses | Where a fix is applied |
@@ -336,3 +342,5 @@ that runs even without code changes, committed NuGet lock files with locked CI
 restore, and a formal per-release SPDX/CycloneDX SBOM. They are not implemented
 by this documentation change. Locking requires intentional updates and monitoring;
 it is not a substitute for patching. See [NuGet lock files](https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files#locking-dependencies).
+
+Administrator Settings uses the existing Microsoft.Data.Sqlite dependency and ASP.NET Core Data Protection with Windows DPAPI. No new package was added. The settings database and its separately protected key ring are described in [Settings security and recovery](settings.md).

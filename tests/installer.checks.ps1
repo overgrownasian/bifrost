@@ -46,6 +46,15 @@ Throws { Assert-BifrostSettings $settings $root } 'site names cannot inject IIS 
 $settings.BifrostInstaller.SiteName='Bifrost'; $settings.AzureAd.ClientSecret=''
 Throws { Assert-BifrostSettings $settings $root } 'missing required production credentials fail before deployment'
 $settings.AzureAd.ClientSecret='fixture-only'
+$settingsFolder = Join-Path $root 'data\settings'
+$null = [IO.Directory]::CreateDirectory($settingsFolder)
+$settingsDb = Join-Path $settingsFolder 'settings.db'
+Set-Content -LiteralPath $settingsDb -Value 'synthetic database marker'
+$settings.AzureAd.ClientSecret=''; $settings.Authentication.Provider=''
+Assert-BifrostSettings $settings $root
+Check $true 'migrated installations retain bootstrap validation without requiring plaintext credentials again'
+Remove-Item -LiteralPath $settingsDb
+$settings.AzureAd.ClientSecret='fixture-only'; $settings.Authentication.Provider='Entra'
 $sid = New-Object Security.Principal.SecurityIdentifier('S-1-5-82-111-222-333-444-555')
 $read = New-BifrostAcl $sid 'ReadAndExecute'; $modify = New-BifrostAcl $sid 'Modify'; $private = New-BifrostAcl
 $rules = @($read.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
@@ -56,7 +65,7 @@ Check (@($modify.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifi
 # Exercise site provisioning using in-memory IIS state; all mutations are intercepted.
 $script:poolExists=$false; $script:siteExists=$false; $script:shared=$false; $script:mutations=New-Object Collections.Generic.List[object]
 $script:environment=@{}
-function Test-Path { param($LiteralPath) if ($LiteralPath -eq 'IIS:\AppPools\Bifrost') { return $script:poolExists }; if ($LiteralPath -eq 'IIS:\Sites\Bifrost') { return $script:siteExists }; throw 'Unexpected path' }
+function Test-Path { param($LiteralPath) if ($LiteralPath -eq 'IIS:\AppPools\Bifrost') { return $script:poolExists }; if ($LiteralPath -eq 'IIS:\Sites\Bifrost') { return $script:siteExists }; if ($LiteralPath -like '*\settings\settings.db') { return $false }; throw 'Unexpected path' }
 function Get-Website { if ($script:shared) { [pscustomobject]@{name='Other';applicationPool='Bifrost'} } }
 function Get-WebApplication { }
 function New-WebAppPool { param($Name) $script:poolExists=$true; $script:mutations.Add(@{command='pool';name=$Name}) }
@@ -76,6 +85,14 @@ Check (@($script:mutations | Where-Object { $_.name -eq 'managedRuntimeVersion' 
 $script:mutations.Clear()
 Initialize-BifrostSite $settings $root $config ('A'*40)
 Check (@($script:mutations | Where-Object { $_.command -in @('pool','site','environment-add') }).Count -eq 0) 'rerunning setup updates existing owned settings without duplicating pools, sites or variables'
+$settings.BifrostInstaller | Add-Member -NotePropertyName GmsaAccount -NotePropertyValue 'EXAMPLE\bifrost-gmsa$' -Force
+Assert-BifrostSettings $settings $root
+$script:mutations.Clear()
+Initialize-BifrostSite $settings $root $config ('A'*40)
+Check (@($script:mutations | Where-Object { $_.name -eq 'processModel' -and $_.value.identityType -eq 3 -and $_.value.userName -eq 'EXAMPLE\bifrost-gmsa$' -and $_.value.password -eq '' }).Count -eq 1) 'configured gMSA survives installer setup without a stored password'
+$settings.BifrostInstaller.GmsaAccount = 'EXAMPLE\ordinary-user'
+Throws { Assert-BifrostSettings $settings $root } 'installer rejects a non-gMSA identity in the passwordless service-account setting'
+$settings.BifrostInstaller.GmsaAccount = 'EXAMPLE\bifrost-gmsa$'
 $script:mutations.Clear(); $script:shared=$true
 Throws { Initialize-BifrostSite $settings $root $config ('A'*40) } 'shared app pool is rejected'
 Check ($script:mutations.Count -eq 0) 'shared pool rejection occurs before any IIS mutation'
@@ -119,4 +136,24 @@ Install-BifrostHosting
 Check ($script:launchArguments -contains '/repair') 'existing matching Hosting Bundle is repaired after IIS provisioning'
 $script:hostingExit=1603
 Throws { Install-BifrostHosting } 'failed Hosting Bundle setup stops installation'
+$script:delegateNow=$false; $script:delegationCalls=0; $script:failDelegation=$false
+function Read-BifrostYes { param($Label) return $script:delegateNow }
+function Invoke-BifrostAdDelegation {
+    param($GmsaAccount,$OrganizationalUnit,$Server)
+    $script:delegationCalls++
+    $script:delegationArgs=@{Account=$GmsaAccount;OU=$OrganizationalUnit;Server=$Server}
+    if ($script:failDelegation) { throw 'Synthetic OU access denied' }
+}
+$settings | Add-Member -NotePropertyName Remediation -NotePropertyValue @{ActiveDirectory=@{SearchBase='OU=Staff,DC=example,DC=org';Server='dc.example.org'}} -Force
+Request-BifrostAdDelegation $settings
+Check ($script:delegationCalls -eq 0) 'AD delegation is skipped unless explicitly selected in the installer'
+$script:delegateNow=$true
+Request-BifrostAdDelegation $settings
+Check ($script:delegationCalls -eq 1 -and $script:delegationArgs.Account -eq 'EXAMPLE\bifrost-gmsa$' -and
+    $script:delegationArgs.OU -eq 'OU=Staff,DC=example,DC=org' -and $script:delegationArgs.Server -eq 'dc.example.org') 'installer passes the configured gMSA, OU and DC to the delegation helper'
+Request-BifrostAdDelegation ([pscustomobject]@{BifrostInstaller=@{}})
+Check ($script:delegationCalls -eq 2 -and -not $script:delegationArgs.Account -and -not $script:delegationArgs.OU -and -not $script:delegationArgs.Server) 'missing AD settings are left for the interactive helper to request'
+$script:failDelegation=$true
+Request-BifrostAdDelegation $settings 3>$null
+Check ($script:delegationCalls -eq 3) 'OU access denial does not undo a completed IIS installation or retry delegation'
 Write-Output "$script:checks installer checks passed."

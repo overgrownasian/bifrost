@@ -21,7 +21,7 @@
 <button type="button" id="safe-links-more" class="secondary-button" hidden>Show more clicks</button>
 </section>
 <p class="sign-in-note">Actions and threat verdicts describe the time of the click, not the URL's current verdict. Coverage depends on Safe Links tracking and retention. Related blocks and overrides may share a click report ID; each returned record remains visible. These records stay in this view and are not added to Adlumin behavior totals.</p>
-<p class="sign-in-note">The network switch excludes unknown, private and special-use source IPs. <a asp-page="/Connections">Connection and permission setup</a></p>
+<p class="sign-in-note">The network switch excludes unknown, private and special-use source IPs. <a asp-page="/Settings" asp-route-section="connections">Connection and permission setup</a></p>
 <p class="sign-in-note">Email context matches the message ID and recipient in available Defender email history, searching up to 30 days before this query's end. Missing email records, aliases, shared mailboxes, and clicks from Drafts or Sent items can leave sender or subject unavailable. Full URLs and subjects are in Click evidence.</p>
 </div>
 </dialog>

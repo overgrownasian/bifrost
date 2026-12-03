@@ -1,0 +1,63 @@
+@model Bifrost.Pages.IndexModel
+@inject Bifrost.Models.AccessMode Access
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@if (Configuration.GetValue<bool>("Remediation:Enabled"))
+{
+var allowed = Bifrost.Models.RemediationRules.Allowed(User, Access, Configuration);
+var canLoad = allowed && Model.Saved is not null && Model.Result?.IsDemo == false;
+<details class="panel user-remediation" id="user-remediation" data-dashboard-widget="user-remediation">
+<summary class="section-heading"><h2>Identity Response &amp; Remediation</h2>@if (canLoad) { <button type="submit" form="remediation-status-form" id="remediation-refresh" class="remediation-refresh" aria-label="Refresh account information" title="Refresh account information"><span aria-hidden="true">↻</span></button> }</summary>
+@if (!allowed)
+{
+<p class="remediation-note">The Bifrost.Remediator role is required. <a asp-page="/Settings" asp-route-section="response">Connection setup</a></p>
+}
+else if (!canLoad)
+{
+<p class="remediation-note">Run a live user investigation to load current directory accounts.</p>
+}
+else
+{
+var assumed = Bifrost.Services.InvestigationIdentity.WithDefaultDomain(Model.Result!.Account, Configuration["Organization:DefaultDomain"]) ?? Model.Result.Account;
+<div class="remediation-content" data-no-email-links data-no-collapse>
+<form method="post" asp-page="/Remediation" asp-page-handler="Status" id="remediation-status-form">
+<input type="hidden" name="Investigation" value="@(Model.Saved!.Id)" />
+<div class="identity-summary"><span id="remediation-avatar" class="identity-avatar" aria-hidden="true">?</span><div class="identity-heading"><h3 id="remediation-name">@assumed</h3><button type="button" id="remediation-edit-account" class="remediation-account-link" title="Change user" aria-controls="remediation-account-editor">@assumed</button><span id="remediation-linked" class="remediation-note"></span></div><span id="remediation-overall" class="response-state state-unknown">? Status unknown</span></div>
+<div id="remediation-account-editor" class="remediation-account-editor" hidden><label for="remediation-account">Account to remediate</label><div><input id="remediation-account" name="AccountOverride" value="@assumed" maxlength="254" required autocomplete="off" spellcheck="false" /><button type="submit" class="secondary-button">Load account</button><button type="button" id="remediation-cancel-edit" class="text-button">Cancel</button></div><small>Enter to load. Escape to cancel.</small></div>
+<div class="identity-freshness"><span id="remediation-refreshed">Not refreshed</span><button type="button" id="remediation-change-user" class="text-button">Change user</button></div>
+</form>
+<p id="remediation-status" role="status" aria-live="polite"></p>
+<p id="remediation-inconsistency" class="response-warning" hidden></p>
+<div id="remediation-accounts" class="remediation-accounts" aria-label="Identity providers"></div>
+<div id="remediation-actions" class="response-actions" aria-label="Response actions"></div>
+<details class="response-advanced"><summary>Advanced administrative actions</summary><p class="remediation-note">Select an individual provider operation.</p><div id="remediation-advanced-actions"></div></details>
+<section id="remediation-results" class="response-results" aria-labelledby="remediation-results-title" hidden><h3 id="remediation-results-title">Response results</h3><p id="remediation-progress-status" role="status" aria-live="polite"></p><progress id="remediation-progress" aria-label="Response operations completed" max="1" value="0"></progress><ol id="remediation-result-list"></ol></section>
+<section class="response-history" aria-labelledby="remediation-history-title"><div class="response-section-heading"><h3 id="remediation-history-title">Remediation history</h3><span id="remediation-history-count"></span></div>
+<details class="response-history-filters"><summary>Filter history</summary><div>
+<label>Investigation<select id="remediation-filter-investigation"><option value="">All investigations</option><option value="@(Model.Saved!.Id)">This investigation</option></select></label>
+<label>Action<select id="remediation-filter-action"><option value="">All actions</option><option value="Contain">Containment</option><option value="ResetPassword">Password reset</option><option value="RevokeSessions">Session revocation</option><option value="Restore">Restore access</option><option value="Disable">Disable account</option><option value="Enable">Enable account</option></select></label>
+<label>Provider<select id="remediation-filter-provider"><option value="">All providers</option><option>Active Directory</option><option value="Entra">Microsoft Entra</option><option>Google Workspace</option></select></label>
+<label>Result<select id="remediation-filter-result"><option value="">All results</option><option value="VerifiedSuccessful">Verified successful</option><option value="RequestAccepted">Request accepted</option><option value="PendingSynchronization">Pending synchronization</option><option value="VerificationPending">Verification pending</option><option value="Failed">Failed</option><option value="Partial">Partial</option><option value="Skipped">Skipped</option><option value="Running">Running</option><option value="Queued">Queued</option></select></label>
+<label>From<input type="datetime-local" id="remediation-filter-from" /></label><label>Through<input type="datetime-local" id="remediation-filter-to" /></label>
+</div></details><div id="remediation-history"></div><p class="remediation-note">Latest 100 responses for this account across investigations. Times are local.</p></section>
+</div>
+<dialog id="remediation-confirm" class="ip-investigation-dialog" aria-labelledby="remediation-confirm-title" data-no-email-links data-no-collapse>
+<h2 id="remediation-confirm-title">Review response</h2><p id="remediation-confirm-description"></p><p id="remediation-impact" class="response-warning"></p>
+<form method="post" asp-page="/Remediation" asp-page-handler="Prepare" id="remediation-prepare-form" autocomplete="off">
+<input type="hidden" name="Investigation" value="@Model.Saved.Id" /><input type="hidden" name="Action" id="remediation-action" /><input type="hidden" name="AccountOverride" id="remediation-target-account" />
+<fieldset><legend>Select operations</legend><div id="remediation-operation-choices"></div></fieldset>
+<label for="remediation-reason">Remediation reason (required)</label><textarea id="remediation-reason" name="Reason" maxlength="500" rows="2" required></textarea>
+<label for="remediation-case">Case / incident reference (optional)</label><input id="remediation-case" name="CaseReference" maxlength="200" value="Investigation @Model.Saved.Id" />
+<button type="submit" id="remediation-review" class="primary-button" disabled>Review operations</button>
+</form>
+<form method="post" asp-page="/Remediation" asp-page-handler="Execute" id="remediation-execute-form" autocomplete="off" hidden>
+<div id="remediation-confirm-reason"></div><ul id="remediation-targets"></ul><details><summary>Impact and verification details</summary><ul id="remediation-notices"></ul></details>
+<input type="hidden" name="Operation" id="remediation-operation" />
+<label for="remediation-confirmation">Type the account to confirm</label><input id="remediation-confirmation" name="Confirmation" required autocomplete="off" spellcheck="false" maxlength="254" />
+<div id="remediation-password-field" hidden><label for="remediation-password">Temporary password (16–128 characters)</label><input type="password" name="Password" id="remediation-password" autocomplete="new-password" minlength="16" maxlength="128" /></div>
+<button type="submit" id="remediation-submit" class="primary-button" disabled>Confirm action</button>
+</form>
+<p id="remediation-execute-status" role="status" aria-live="polite"></p><button type="button" id="remediation-cancel" class="secondary-button">Cancel</button>
+</dialog>
+}
+</details>
+}

@@ -10,6 +10,7 @@ protected configuration. No credentials are accepted as command-line arguments.
 [CmdletBinding()]
 param([string]$PackageDirectory, [string]$InstallDirectory)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Grant-BifrostAdPermissions.ps1')
 
 function Read-BifrostValue([string]$Label, [string]$Default = '', [switch]$Optional) {
     while ($true) {
@@ -69,10 +70,13 @@ function Test-BifrostCertificate($Certificate, [string]$DnsName) {
 }
 function Assert-BifrostSettings($Settings, [string]$Root) {
     $installation = $Settings.BifrostInstaller
+    $databaseSettings = Test-Path -LiteralPath (Join-Path $Root 'data\settings\settings.db') -PathType Leaf
+    if ($installation.GmsaAccount -and $installation.GmsaAccount -notmatch '^[a-zA-Z0-9_.-]+\\[a-zA-Z0-9_.-]+\$$') { throw 'Use a gMSA identity in DOMAIN\account$ format, without a password.' }
     if ($installation.Version -ne 1 -or $installation.RootDirectory -ine $Root -or $installation.SiteName -notmatch '^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,79}$' -or
         -not (Test-BifrostHost $installation.HostName) -or $installation.Port -lt 1 -or $installation.Port -gt 65535) { throw 'Invalid installer ownership settings. Use the manual IIS deployment instructions for existing unmanaged sites.' }
-    if ($Settings.Authentication.Provider -ne 'Entra' -or $Settings.Authentication.AllowLocalDemo -ne $false -or
+    if ((-not $databaseSettings -and $Settings.Authentication.Provider -ne 'Entra') -or $Settings.Authentication.AllowLocalDemo -ne $false -or
         $Settings.AllowedHosts -ine $installation.HostName -or $Settings.Storage.DataDirectory -ine (Join-Path $Root 'data')) { throw 'The server authentication, hostname or storage settings do not match this installation.' }
+    if ($databaseSettings) { return } # Application startup decrypts and validates the migrated configuration.
     foreach ($field in 'TenantId','ClientId') {
         $guid = [guid]::Empty
         if (-not [guid]::TryParse([string]$Settings.AzureAd.$field, [ref]$guid) -or $guid -eq [guid]::Empty) { throw "Enter a valid Entra $field GUID." }
@@ -143,9 +147,12 @@ function Initialize-BifrostSite($Settings, [string]$Root, [string]$ConfigFile, [
         $uses = @(Get-Website | Where-Object { $_.applicationPool -eq $name -and $_.name -ne $name }) + @(Get-WebApplication | Where-Object { $_.applicationPool -eq $name })
         if ($uses.Count) { throw 'The selected application pool is shared. No IIS settings were changed.' }
     } else { New-WebAppPool -Name $name | Out-Null }
-    foreach ($property in @{managedRuntimeVersion='';managedPipelineMode='Integrated';enable32BitAppOnWin64=$false;startMode='AlwaysRunning';'processModel.identityType'=4;'processModel.loadUserProfile'=$true;'processModel.idleTimeout'=[TimeSpan]::Zero}.GetEnumerator()) {
+    foreach ($property in @{managedRuntimeVersion='';managedPipelineMode='Integrated';enable32BitAppOnWin64=$false;startMode='AlwaysRunning';'processModel.loadUserProfile'=$true;'processModel.idleTimeout'=[TimeSpan]::Zero}.GetEnumerator()) {
         Set-ItemProperty -LiteralPath $poolPath -Name $property.Key -Value $property.Value
     }
+    if ($Settings.BifrostInstaller.GmsaAccount) {
+        Set-ItemProperty -LiteralPath $poolPath -Name processModel -Value @{identityType=3;userName=[string]$Settings.BifrostInstaller.GmsaAccount;password=''}
+    } else { Set-ItemProperty -LiteralPath $poolPath -Name 'processModel.identityType' -Value 4 }
     Set-BifrostPoolEnvironment $name 'ASPNETCORE_ENVIRONMENT' 'Production'
     Set-BifrostPoolEnvironment $name 'BIFROST_CONFIG_FILE' $ConfigFile
     if (-not (Test-Path -LiteralPath $sitePath)) {
@@ -168,6 +175,16 @@ function Grant-BifrostDirectory([string]$Path, [System.Security.Principal.Securi
         $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($AppSid, $Rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
     } else { $acl = New-BifrostAcl $AppSid $Rights }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+function Request-BifrostAdDelegation($Settings) {
+    if (-not (Read-BifrostYes 'Delegate on-premises AD user permissions to the gMSA now? (requires OU delegation rights)')) { return }
+    try {
+        Invoke-BifrostAdDelegation -GmsaAccount ([string]$Settings.BifrostInstaller.GmsaAccount) `
+            -OrganizationalUnit ([string]$Settings.Remediation.ActiveDirectory.SearchBase) -Server ([string]$Settings.Remediation.ActiveDirectory.Server)
+    } catch {
+        Write-Warning "AD delegation was not confirmed: $($_.Exception.Message)"
+        Write-Host 'The IIS installation remains in place. Run Grant-BifrostAdPermissions.ps1 separately under an account authorized to delegate the selected OU.'
+    }
 }
 function Invoke-BifrostInstaller {
     if ($PSVersionTable.PSEdition -ne 'Desktop' -or -not [Environment]::Is64BitProcess) { throw 'Run this installer in 64-bit Windows PowerShell 5.1 (powershell.exe), not PowerShell 7.' }
@@ -237,6 +254,9 @@ function Invoke-BifrostInstaller {
         }
     }
     if (-not $reuse -and -not $hostingNeeded) {
+        if (Read-BifrostYes 'Run the application pool as an existing gMSA for on-premises AD remediation?') {
+            $settings.BifrostInstaller.GmsaAccount = Read-BifrostValue 'Installed gMSA identity (DOMAIN\gMSA_Bifrost$, no password)'
+        }
         $settings.AzureAd = @{Instance='https://login.microsoftonline.com/';TenantId=(Read-BifrostValue 'Entra tenant ID');ClientId=(Read-BifrostValue 'Entra application/client ID');ClientSecret=(Read-BifrostSecret 'Entra client secret VALUE')}
         $settings.Adlumin = @{TenantId=(Read-BifrostValue 'Adlumin tenant ID (separate from Entra)');ApiKey=(Read-BifrostSecret 'Adlumin API key');PaginationMode=(Read-BifrostValue 'Adlumin pagination mode' 'Scroll')}
         $settings.IpInfo = @{ApiKey=(Read-BifrostSecret 'IPinfo Lite API key (Enter to skip)' -Optional)}
@@ -247,13 +267,14 @@ function Invoke-BifrostInstaller {
     $authority = 'https://' + $dnsName + $(if ($port -ne 443) { ':' + $port })
     Write-Host "`nReview installation" -ForegroundColor Cyan
     Write-Host "Site/pool: $siteName | Address: $authority | Build: $($manifest.commit)"
+    Write-Host "Application pool identity: $(if ($installation.GmsaAccount) { $installation.GmsaAccount } else { 'ApplicationPoolIdentity' })"
     Write-Host "Releases: $root\releases | Permanent data: $root\data | Configuration: $configFile"
     Write-Host "Certificate: $($certificate.Thumbprint) | Missing IIS features: $($missing.Name -join ', ')"
     Write-Host "Install/repair .NET 10 Hosting Bundle: $hostingNeeded | Add firewall rule: $openFirewall"
     if ($hostingNeeded) { Write-Host 'This pass installs prerequisites only. Restart Windows and rerun to configure credentials and deploy.' -ForegroundColor Yellow }
     Write-Host "Entra Web redirect: $authority/signin-oidc | Signed-out callback: $authority/signout-callback-oidc"
     Write-Host 'Assign investigators the Bifrost.Investigator app role. Graph uses this Entra app unless configured separately.'
-    Write-Host 'Secrets are stored in the access-restricted server JSON. Existing evidence and releases are retained.'
+    Write-Host 'Initial credentials bootstrap the encrypted Settings database at first startup. Manage later changes with Bifrost.Admin in Settings. Existing evidence and releases are retained.'
     if ((Read-Host 'Type INSTALL to apply these changes') -cne 'INSTALL') { Write-Host 'Cancelled. No installation changes were applied.'; return 0 }
     if ($missing.Count) {
         $installed = Install-WindowsFeature -Name $missing.Name -IncludeManagementTools
@@ -271,7 +292,8 @@ function Invoke-BifrostInstaller {
         try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose(); [Array]::Clear($bytes,0,$bytes.Length) }
     }
     Initialize-BifrostSite $settings $root $configFile $certificate.Thumbprint
-    $account = New-Object Security.Principal.NTAccount("IIS AppPool\$siteName")
+    $poolAccount = if ($settings.BifrostInstaller.GmsaAccount) { [string]$settings.BifrostInstaller.GmsaAccount } else { "IIS AppPool\$siteName" }
+    $account = New-Object Security.Principal.NTAccount($poolAccount)
     $appSid = $account.Translate([Security.Principal.SecurityIdentifier])
     # Re-runs preserve explicit permissions for backup services and other configured operators.
     Grant-BifrostDirectory $root $appSid 'ReadAndExecute' $reuse
@@ -286,6 +308,7 @@ function Invoke-BifrostInstaller {
     Write-Host "`nBifrost is running at $authority" -ForegroundColor Green
     Write-Host 'Next: verify investigator sign-in and a real Adlumin investigation. Health checks verify startup, not provider credentials or consent.'
     Write-Host "Configure backups for $root\data. Existing development cases and settings were not migrated."
+    Request-BifrostAdDelegation $settings
     return 0
 }
 

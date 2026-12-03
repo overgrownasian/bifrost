@@ -42,7 +42,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
             return file.Provider switch {
                 "Microsoft 365" => !graph.IsConfigured ? Unavailable("Microsoft Graph is not configured. Adlumin sharing evidence remains available.") :
                     await MicrosoftAsync(file, budget.Token),
-                "Google Drive" => string.IsNullOrWhiteSpace(config["GoogleDrive:ServiceAccountPath"]) ?
+                "Google Drive" => !GoogleServiceCredential.Configured(config, "GoogleDrive") ?
                     Unavailable("Google Drive is not configured. Set GOOGLE_DRIVE_SERVICE_ACCOUNT_PATH and, for delegated access, GOOGLE_DRIVE_DELEGATED_USER. Authorize the drive.metadata.readonly scope.") :
                     await GoogleAsync(file, reportedOwner, identity => checkedAs = identity, budget.Token),
                 _ => Unavailable("Current permission checks are supported for Microsoft 365 and Google Drive files.")
@@ -193,7 +193,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
             (next is null && permissions.Count < 1000 ? "Sharing permissions returned by Microsoft." : "Permission results reached the limit; coverage is partial.") +
             " Group membership and conditional access are not expanded. Provider visibility limits may apply.",
             permissions.Distinct().Take(1000).ToArray(), Date(Text(item, "createdDateTime")), Text(item, "name"), Text(item, "webUrl"),
-            permissions.Where(p => p.Role.Split(", ").Contains("owner")).Select(p => p.Principal).Distinct().ToArray());
+            permissions.Where(p => p.Role.Split(", ").Contains("owner")).Select(p => p.Principal).Distinct().ToArray()) { DriveId=driveId, ItemId=Text(item,"id") };
     }
     private static string EncodePath(string path) => string.Join("/", Uri.UnescapeDataString(path).Split('/').Select(Esc));
     private static bool IsUnder(Uri location, string driveUrl) => FileEvidence.WebUrl(driveUrl) is { } safe && new Uri(safe) is var drive &&
@@ -202,9 +202,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
 
     private async Task<string> GoogleToken(CancellationToken ct, string? delegatedUser = null)
     {
-        var path = config["GoogleDrive:ServiceAccountPath"]!;
-        if (!System.IO.Path.IsPathFullyQualified(path) || new FileInfo(path).Length > 64 * 1024) throw new ProviderException("Google Drive credentials must be a bounded service-account JSON file at an absolute server path.");
-        using var credential = JsonDocument.Parse(await File.ReadAllTextAsync(path, ct));
+        using var credential = JsonDocument.Parse(await GoogleServiceCredential.Read(config, "GoogleDrive", ct));
         var root = credential.RootElement;
         var email = Text(root, "client_email");
         if (Text(root, "type") != "service_account" || email is null || !Regex.IsMatch(email, @"^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+\.gserviceaccount\.com$"))
@@ -317,7 +315,7 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
             message + (EventNormalizer.Field(item, "trashed").ValueKind == JsonValueKind.True ? " This file is currently in the trash." : ""),
             permissions.Distinct().Take(1000).ToArray(), Date(Text(item, "createdTime")), Text(item, "name"), Text(item, "webViewLink"),
             Array(item, "owners").Select(owner => Text(owner, "emailAddress", "displayName")).OfType<string>().ToArray())
-            { CheckedAs = checkedAs };
+            { CheckedAs = checkedAs, ItemId=Text(item,"id"), DriveId=Text(item,"driveId") };
         string? next = null;
         var limited = false;
         var visited = new HashSet<string>();

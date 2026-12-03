@@ -132,12 +132,18 @@ internal static class CheckRunner
         await AuthenticationNetworkChecks.Run(Check);
         await NamedNetworkChecks.Run(Check);
         await OrganizationChecks.Run(Check);
+        await RemediationChecks.Run(Check);
+        await ResourceResponseChecks.Run(Check);
         await GraphSignInChecks.Run(Check);
         await TimeRangeChecks.Run(Check);
         await GraphSafeLinksChecks.Run(Check);
         await IpInfoChecks.Run(Check);
         ManagedIpBlocklistChecks.Run(Check);
         await IpReputationChecks.Run(Check);
+        await IpFeedControlChecks.Run(Check);
+        await CustomIpSourceChecks.Run(Check);
+        await SettingsChecks.Run(Check);
+        await ServerRestartChecks.Run(Check);
         InvestigationCacheChecks.Run(Check);
         await AdditionalFeedChecks.Run(Check);
         await NetworkFeedChecks.Run(Check);
@@ -247,7 +253,8 @@ internal static class CheckRunner
         var health = await web.GetAsync("/healthz");
         using (var status = JsonDocument.Parse(await health.Content.ReadAsStringAsync()))
             Check(health.StatusCode == HttpStatusCode.OK && status.RootElement.GetProperty("status").GetString() == "healthy" &&
-                status.RootElement.EnumerateObject().Count() == 2, "deployment health probe is anonymous and exposes only status and application version");
+                status.RootElement.EnumerateObject().Select(p=>p.Name).Order().SequenceEqual(new[]{"instance","restarting","status","version"}) &&
+                !status.RootElement.GetProperty("restarting").GetBoolean(), "deployment health probe is anonymous and exposes only status, application version and restart state");
         var challenge = await web.GetAsync("/");
         Check(challenge.StatusCode == HttpStatusCode.Redirect && challenge.Headers.Location!.Host == "login.microsoftonline.com" &&
             challenge.Headers.Location.Query.Contains("response_type=code") && challenge.Headers.Location.Query.Contains("code_challenge="), "anonymous page challenges Entra with authorization code and PKCE");
@@ -285,7 +292,7 @@ internal static class CheckRunner
         clicksDenied.Headers.Add("Cookie", CookieValue());
         Check((await web.SendAsync(clicksDenied)).Headers.Location!.AbsolutePath == "/Account",
             "Safe Links history rejects authenticated users without the investigator role");
-        using var settingsDeniedRequest = new HttpRequestMessage(HttpMethod.Post, "/Connections") { Content = new FormUrlEncodedContent([]) };
+        using var settingsDeniedRequest = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Networks") { Content = new FormUrlEncodedContent([]) };
         settingsDeniedRequest.Headers.Add("Cookie", CookieValue());
         var settingsDenied = await web.SendAsync(settingsDeniedRequest);
         Check(settingsDenied.StatusCode == HttpStatusCode.Redirect && settingsDenied.Headers.Location!.AbsolutePath == "/Account",
@@ -309,6 +316,8 @@ internal static class CheckRunner
             "configured token handler preserves signed Entra role claims for authorization");
         signedIn = new ClaimsPrincipal(validated.ClaimsIdentity);
         Check((await authorization.AuthorizeAsync(signedIn, null, policy)).Succeeded, "investigator role permitted");
+        Check(!(await authorization.AuthorizeAsync(signedIn, null, "Admin")).Succeeded, "investigator role alone cannot administer settings");
+        ((ClaimsIdentity)signedIn.Identity!).AddClaim(new Claim("roles", SettingsCatalog.AdminRole));
         using var allowedRequest = new HttpRequestMessage(HttpMethod.Get, "/");
         allowedRequest.Headers.Add("Cookie", CookieValue());
         var allowed = await web.SendAsync(allowedRequest);
@@ -318,7 +327,7 @@ internal static class CheckRunner
         using var reputationCsrf = new HttpRequestMessage(HttpMethod.Post, "/IpReputation") { Content = new FormUrlEncodedContent([]) };
         reputationCsrf.Headers.Add("Cookie", CookieValue());
         Check((await web.SendAsync(reputationCsrf)).StatusCode == HttpStatusCode.BadRequest, "authorized reputation lookup still requires antiforgery protection");
-        using var feedCsrf = new HttpRequestMessage(HttpMethod.Post, "/Connections?handler=RefreshReputation") { Content = new FormUrlEncodedContent([]) };
+        using var feedCsrf = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=RefreshReputation") { Content = new FormUrlEncodedContent([]) };
         feedCsrf.Headers.Add("Cookie", CookieValue());
         Check((await web.SendAsync(feedCsrf)).StatusCode == HttpStatusCode.BadRequest, "reputation list refresh requires antiforgery protection");
         graphCsrf.Headers.Add("Cookie", CookieValue());
@@ -469,7 +478,7 @@ internal static class CheckRunner
             graphResult.RootElement.GetProperty("events")[0].GetProperty("source").GetString() == "microsoft_graph" &&
             graphAllowed.Headers.CacheControl?.NoStore == true && !graphJson.Contains("test-token") && !graphJson.Contains("test-placeholder"),
             "authorized Graph POST returns normalized uncached evidence without credentials");
-        using var settingsCsrf = new HttpRequestMessage(HttpMethod.Post, "/Connections") { Content = new FormUrlEncodedContent([]) };
+        using var settingsCsrf = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Networks") { Content = new FormUrlEncodedContent([]) };
         settingsCsrf.Headers.Add("Cookie", CookieValue());
         Check((await web.SendAsync(settingsCsrf)).StatusCode == HttpStatusCode.BadRequest, "network settings saves require antiforgery protection");
         var configuredNetworks = factory.Services.GetRequiredService<AuthenticationNetworks>();
@@ -483,7 +492,7 @@ internal static class CheckRunner
                 fields[$"NetworkRanges[{i}].Label"] = label;
                 if (classification is not null) fields[$"NetworkRanges[{i}].IsInternal"] = classification;
             }
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/Connections") { Content = new FormUrlEncodedContent(fields) };
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=Networks") { Content = new FormUrlEncodedContent(fields) };
             request.Headers.Add("Cookie", CookieValue() + "; " + csrfCookie);
             return await web.SendAsync(request);
         }
@@ -497,10 +506,10 @@ internal static class CheckRunner
         Check(validSettings.StatusCode == HttpStatusCode.Redirect && configuredNetworks.Current.Ranges.Contains("198.51.100.0/24") &&
             configuredNetworks.Current.Networks.All(n => n.Label == "<DMZ> & office" && n.IsInternal) &&
             File.Exists(Path.Combine(factory.NetworkSettingsFolder, "networks.json")), "authorized Connections save persists validated ranges, names and classification");
-        using var settingsGet = new HttpRequestMessage(HttpMethod.Get, "/Connections");
+        using var settingsGet = new HttpRequestMessage(HttpMethod.Get, "/Settings?section=networks");
         settingsGet.Headers.Add("Cookie", CookieValue());
         var settingsHtml = await (await web.SendAsync(settingsGet)).Content.ReadAsStringAsync();
-        Check(settingsHtml.Contains("href=\"/investigate/user\">Back to investigation</a>"), "Connections Back to investigation targets the cached user workbench");
+        Check(settingsHtml.Contains("Find a setting") && settingsHtml.Contains("Named networks"), "Settings offers searchable category navigation around the network editor");
         Check(settingsHtml.Contains("&lt;DMZ&gt; &amp; office") && !settingsHtml.Contains("value=\"<DMZ>"), "saved custom network names render as encoded form values");
         Check((await GraphPost("alex@example.com", previousVersion)).StatusCode == HttpStatusCode.Conflict,
             "Graph refuses to mix new network settings with an investigation using the previous list");
@@ -520,6 +529,16 @@ internal static class CheckRunner
         var savedResponse = await SavedGet("/investigate/user?investigation=" + savedInvestigation.Id);
         await EmailMessageChecks.Routes(resultCache, signedIn, configuredNetworks.Current.Version, SavedGet, Check);
         var savedHtml = await savedResponse.Content.ReadAsStringAsync();
+        await IpFeedControlChecks.Routes(web, factory.Services, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        await SettingsChecks.Routes(web, factory.Services, signedIn, () => CookieValue() + "; " + csrfCookie, Check);
+        await ServerRestartChecks.Routes(web, factory.Services, signedIn, () => CookieValue() + "; " + csrfCookie, Check);
+        await CustomIpSourceChecks.Routes(web, factory.Services, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        await ResourceResponseChecks.Routes(web,factory.Services,signedIn,()=>CookieValue()+"; "+csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value,Check);
+        await RemediationChecks.Routes(web, factory.Services, signedIn, () => CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, savedInvestigation, Check);
         await EmailNavigationChecks.Routes(web, resultCache, signedIn, configuredNetworks.Current.Version, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         await FileInvestigationChecks.Routes(web, resultCache, signedIn, configuredNetworks.Current.Version, CookieValue() + "; " + csrfCookie,
@@ -579,6 +598,7 @@ internal static class CheckRunner
         {
             builder.UseContentRoot(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Bifrost")));
             builder.UseEnvironment("Testing");
+            builder.UseSetting("Storage:DataDirectory", NetworkSettingsFolder);
             builder.UseSetting("IpReputation:Enabled", "false");
             builder.UseSetting("ApplePrivateRelay:Enabled", "false");
             builder.UseSetting("Authentication:EntraEnabled", "true");
@@ -588,9 +608,14 @@ internal static class CheckRunner
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton(new AuthenticationNetworks(Path.Combine(NetworkSettingsFolder, "networks.json"), AuthenticationNetworkChecks.Ranges));
+                services.AddSingleton(new IpFeedSettings(Path.Combine(NetworkSettingsFolder, "ip-feed-settings.json")));
                 services.AddSingleton(new EvidenceLocker(Path.Combine(NetworkSettingsFolder, "locker"), TimeProvider.System));
                 services.AddSingleton(new ManagedIpBlocklist(Path.Combine(NetworkSettingsFolder, "blocklists")));
                 services.AddSingleton(new UserViewPreferences(Path.Combine(NetworkSettingsFolder, "user-views"), new(false)));
+                services.AddSingleton(new RemediationStore(Path.Combine(NetworkSettingsFolder, "remediation")));
+                services.AddSingleton<ServerRestart>(provider=>new(new ServerRestartChecks.Lifetime(),provider.GetRequiredService<SecureSettings>(),provider.GetRequiredService<AccessMode>(),provider.GetRequiredService<IConfiguration>(),new ServerRestartChecks.HeldClock()));
+                Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IRemediationDirectory>(services);
+                services.AddSingleton<IRemediationDirectory>(new RemediationChecks.DirectoryStub("Entra", new("Entra", "33333333-3333-3333-3333-333333333333", "saved-evidence@example.com", "Synthetic user", true, DateTimeOffset.UtcNow)));
                 services.AddHttpClient("GraphIdentity").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSignIns").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());
                 services.AddHttpClient("GraphSafeLinks").ConfigurePrimaryHttpMessageHandler(() => new GraphRouteHandler());

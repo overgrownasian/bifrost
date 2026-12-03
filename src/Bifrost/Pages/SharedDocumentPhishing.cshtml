@@ -5,6 +5,11 @@
 <header class="phishing-heading">
 <h1>Shared-document phishing</h1>
 <p>Follow a sharing notification through the document, its destination and the account activity that follows.</p>
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@if(Configuration.GetValue<bool>("Remediation:Enabled"))
+{
+<p>Use Response &amp; Remediation in each resulting investigation to remove a verified email copy, change file access, block an observed destination or contain an account. Select the exact resource before confirming an action.</p>
+}
 </header>
 <form method="post" asp-page="/Index" asp-route-kind="user" id="phishing-workflow" target="_blank" rel="noopener" novalidate>
 <input type="hidden" name="Query.Account" id="phishing-search-value" />
@@ -64,5 +69,5 @@
 </li>
 </ol>
 </form>
-<p class="phishing-coverage">This guide uses Bifrost's connected evidence. It does not open submitted links or read document contents. Indicators stay in this open form; use the Evidence locker for a lasting record. <a asp-page="/Connections">Review source connections</a>.</p>
+<p class="phishing-coverage">This guide uses Bifrost's connected evidence. It does not open submitted links or read document contents. Indicators stay in this open form; use the Evidence locker for a lasting record. <a asp-page="/Settings" asp-route-section="connections">Review source connections</a>.</p>
 @section Scripts { <script src="~/js/shared-document-phishing.js" asp-append-version="true" defer></script> }

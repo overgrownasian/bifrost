@@ -27,13 +27,13 @@
 }
 @if (Model.IsDemo)
 {
-<div class="notice demo-notice"><strong>Demo data</strong><span>Fictional events. Try <b>@Model.Type.Sample</b>. No live systems are connected.</span><a asp-page="/Connections">Connection setup</a></div>
+<div class="notice demo-notice"><strong>Demo data</strong><span>Fictional events. Try <b>@Model.Type.Sample</b>. No live systems are connected.</span><a asp-page="/Settings" asp-route-section="connections">Connection setup</a></div>
 }
 @if (Model.Result is { } result)
 {
 @if (result.NetworkPolicyWarning is { } networkWarning)
 {
-<div class="notice warning" role="status"><strong>Network checks unavailable</strong><span>@networkWarning</span><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Review networks</a></div>
+<div class="notice warning" role="status"><strong>Network checks unavailable</strong><span>@networkWarning</span><a asp-page="/Settings" asp-route-section="networks">Review networks</a></div>
 }
 @foreach (var warning in result.Warnings)
 {
@@ -80,7 +80,7 @@ else { <span class="warning-text">Blocklist unavailable</span> }
 }
 <div id="investigated-ip-reputation"></div></section>
 }
-<div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a></div>
+<div class="network-filter"><label class="network-toggle"><input type="checkbox" role="switch" id="outside-networks-filter" />Only outside our network <span class="count" id="outside-networks-count" aria-hidden="true">@result.Events.Count(e => e.OutsideSourceIps.Count > 0)</span></label><a asp-page="/Settings" asp-route-section="networks">Edit network ranges</a></div>
 <div id="investigation-dashboard">
 <div class="visualizations @(Model.Type.Kind == InvestigationKind.Email ? "email-visualizations" : "")" hidden="@(result.Events.Count == 0)">
 @if (Model.Type.Kind is not (InvestigationKind.Email or InvestigationKind.File))
@@ -119,7 +119,12 @@ else if (Model.Type.Kind != InvestigationKind.File)
 </div>
 @if (Model.Type.Kind == InvestigationKind.User)
 {
+<partial name="_UserRemediation" model="Model" />
 <partial name="_UserSignInLogs" model="result" />
+}
+else
+{
+<partial name="_InvestigationResponse" model="Model" />
 }
 <div class="evidence-workbench">
 <section class="timeline panel" aria-labelledby="timeline-title" data-dashboard-widget="timeline">

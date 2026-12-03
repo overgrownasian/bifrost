@@ -16,8 +16,12 @@ manifest.json from the intended Bifrost CI artifact before running it.
 The wizard prompts for installation directory, dedicated site/pool name, hostname,
 HTTPS port, certificate, organization, Entra tenant/app/secret and Adlumin
 tenant/API key. IPinfo and AbuseIPDB keys are optional. Secrets are masked at the
-prompt and stored in config\iis.settings.json with restricted NTFS permissions.
-They are not copied into application releases. Do not run with Start-Transcript
+prompt and initially stored in config\iis.settings.json with restricted NTFS permissions.
+First startup imports application settings into data\settings\settings.db using
+encryption with Windows-protected keys. Manage later changes in Bifrost Settings.
+After verifying the migration, a server administrator can remove migrated values
+from the bootstrap JSON. Keep the worker's read-only access to that file.
+Secrets are not copied into application releases. Do not run with Start-Transcript
 or copy the protected server configuration into a Git repository or build bundle.
 
 The first pass can install IIS and Microsoft's .NET 10 Hosting Bundle. Downloads
@@ -37,22 +41,48 @@ access is limited to the HTTPS port on Domain and Private network profiles.
 The installer refuses unrelated existing sites/pools and shared app pools.
 It checks the package and HTTPS health/version, rolling back the application path
 if deployment fails. Existing evidence and release directories are never deleted.
-Re-running against a managed installation reuses its credentials; edit the protected
-JSON separately if a credential changes. Take a backup before updating existing
+Re-running against a managed installation preserves its settings database. Change
+credentials in Settings, then recycle the Bifrost pool. Take a backup before updating existing
 evidence databases. Application rollback does not restore or roll back the database.
+
+Optional on-premises AD remediation:
+New installations can select an already installed/tested gMSA as the pool identity.
+For an existing installation, set BifrostInstaller.GmsaAccount to DOMAIN\gMSA_Bifrost$
+in the protected server JSON before rerunning the installer. No password is stored.
+After deployment, the wizard offers to delegate permissions on a user OU. This
+requires the RSAT ActiveDirectory module and an operator authorized to change that
+OU's permissions. It can also be run separately by your AD administrator:
+
+    .\Grant-BifrostAdPermissions.ps1 -WhatIf
+    .\Grant-BifrostAdPermissions.ps1
+
+The helper prompts for the gMSA (default gMSA_Bifrost$), OU distinguished name and
+optional DC. Example OU: OU=Staff,DC=graniteschools,DC=org. Review the confirmation
+before applying. It adds descendant-user grants for reading user properties,
+Reset Password, writing pwdLastSet and userAccountControl. Existing permissions
+are retained; repeat runs skip grants already present. It verifies saved OU rules,
+not effective access on every user. Validate remediation with a dedicated test user.
+Set the DC/SearchBase in Settings > Identity response. The gMSA pool identity
+remains in the server bootstrap configuration. Remediation
+still requires explicit enablement and the Bifrost.Remediator role. The helper does
+not create the gMSA, change logon rights or modify accounts. Ordinary deployments
+never change AD delegation. Keep Grant-BifrostAdPermissions.ps1 with the installer.
 
 Entra setup (the wizard displays the complete URLs, including custom ports):
     Web redirect:        https://<hostname>/signin-oidc
     Signed-out callback: https://<hostname>/signout-callback-oidc
 Create/assign the Bifrost.Investigator app role to authorized investigators.
+Create/assign Bifrost.Admin alongside Investigator for settings administrators.
 Keep the same Entra tenant and user identities when migrating existing case owners.
 Graph uses the Entra application by default; grant the documented application
 permissions/admin consent for the data features you enable. The installer does
 not change Entra registrations, consent or roles.
 
-Optional advanced connections can be added to the protected JSON after install:
-MicrosoftGraph (separate app credentials) and GoogleDrive (ServiceAccountPath and
-DelegatedUser). Store Google keys outside releases and grant the pool read access.
+Optional connections are configured in Settings > Data connections:
+Microsoft Graph (separate app credentials) and Google Drive (upload a service-account
+key and set the delegated user). Uploaded credentials are encrypted in the database.
+Back up the settings database and its keys folder. Windows protection binds those
+keys to this server; copying them to a different machine is not a portable export.
 This wizard configures Entra investigator login. Use the repository's manual IIS
 instructions for Google investigator login or an existing unmanaged IIS site.
 

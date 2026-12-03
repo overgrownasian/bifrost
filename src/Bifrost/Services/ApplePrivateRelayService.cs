@@ -9,6 +9,7 @@ namespace Bifrost.Services;
 
 public sealed class ApplePrivateRelayService
 {
+    public const string SourceId = "apple-private-relay";
     public const string FeedUrl = "https://mask-api.icloud.com/egress-ip-ranges.csv";
     public const string SourceUrl = "https://developer.apple.com/icloud/prepare-your-network-for-icloud-private-relay/";
     public const int MaxBytes = 32 * 1024 * 1024;
@@ -17,17 +18,22 @@ public sealed class ApplePrivateRelayService
     private sealed record Snapshot(DateTimeOffset DownloadedAt, int Count, PrefixGroup[] V4, PrefixGroup[] V6);
     private sealed record State(Snapshot? Snapshot = null, DateTimeOffset? AttemptedAt = null, string? Error = null);
     private readonly IHttpClientFactory clients;
-    private readonly bool enabled;
+    private readonly bool configuredEnabled;
+    private readonly IpFeedSettings settings;
+    private bool enabled => configuredEnabled && settings.Enabled(SourceId);
+    public bool CanToggle => configuredEnabled;
+    public string? SettingsError => settings.Error;
     private readonly string path;
     private readonly TimeProvider clock;
     private readonly SemaphoreSlim refreshLock = new(1, 1);
     private State current = new();
 
-    public ApplePrivateRelayService(IHttpClientFactory clients, IOptions<ApplePrivateRelayOptions> options, string directory, TimeProvider clock)
+    public ApplePrivateRelayService(IHttpClientFactory clients, IOptions<ApplePrivateRelayOptions> options, string directory, TimeProvider clock, IpFeedSettings? settings = null)
     {
-        this.clients = clients; enabled = options.Value.Enabled; this.clock = clock;
+        this.clients = clients; configuredEnabled = options.Value.Enabled; this.clock = clock;
+        this.settings = settings ?? new IpFeedSettings(Path.Combine(directory, "source-settings.json"));
         path = Path.Combine(directory, "apple-private-relay.json");
-        if (!enabled || !File.Exists(path)) return;
+        if (!File.Exists(path)) return;
         try
         {
             if (new FileInfo(path).Length > MaxBytes * 3) throw new FormatException();
@@ -49,14 +55,23 @@ public sealed class ApplePrivateRelayService
         }
     }
 
-    public async Task RefreshAsync(bool requested, CancellationToken cancellationToken)
+    public Task SetEnabledAsync(bool value, CancellationToken ct, string actor = "Server")
     {
-        if (!enabled || !await refreshLock.WaitAsync(0, cancellationToken)) return;
+        if (!configuredEnabled) throw new InvalidOperationException("Apple's feed is disabled by the server's ApplePrivateRelay:Enabled setting.");
+        return settings.SetEnabledAsync(SourceId, value, ct, actor);
+    }
+    public Task RefreshAsync(bool requested, CancellationToken cancellationToken) => RefreshCoreAsync(requested, cancellationToken);
+    public Task<string> RefreshSourceAsync(CancellationToken ct) => RefreshCoreAsync(true, ct);
+    private async Task<string> RefreshCoreAsync(bool requested, CancellationToken cancellationToken)
+    {
+        if (!enabled) return "Apple iCloud Private Relay is disabled; no download was requested.";
+        if (!await refreshLock.WaitAsync(0, cancellationToken)) return "Apple's feed is already refreshing. Try again when it finishes.";
         try
         {
             var before = Volatile.Read(ref current);
             var now = clock.GetUtcNow();
-            if (now - before.AttemptedAt < (requested ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(24))) return;
+            if (now - before.AttemptedAt < (requested ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(24))) return "Apple's feed was recently checked. Manual refreshes are limited to once every five minutes.";
+            Volatile.Write(ref current, before with { AttemptedAt = now });
             try
             {
                 using var client = clients.CreateClient("ApplePrivateRelay");
@@ -64,6 +79,7 @@ public sealed class ApplePrivateRelayService
                 response.EnsureSuccessStatusCode();
                 var download = new Download(await response.Content.ReadAsStringAsync(cancellationToken), now);
                 var snapshot = Parse(download);
+                if (!enabled) return "Apple's feed was disabled; its download was discarded.";
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(download), cancellationToken);
                 File.Move(path + ".tmp", path, overwrite: true);
@@ -73,6 +89,7 @@ public sealed class ApplePrivateRelayService
             { Volatile.Write(ref current, before with { AttemptedAt = now, Error = "Apple range download timed out. The last good copy is retained." }); }
             catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or FormatException or ArgumentException)
             { Volatile.Write(ref current, before with { AttemptedAt = now, Error = "Apple range download or validation failed. The last good copy is retained." }); }
+            return Volatile.Read(ref current).Error is null ? "Apple iCloud Private Relay refreshed." : "Apple's feed could not be refreshed. The last good copy was retained.";
         }
         finally { refreshLock.Release(); }
     }

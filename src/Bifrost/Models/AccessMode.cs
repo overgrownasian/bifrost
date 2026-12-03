@@ -10,7 +10,8 @@ public sealed record AccessMode(bool LocalDemo, string Provider = "Entra")
         if (string.IsNullOrWhiteSpace(provider)) provider = entra ? "Entra" : "None";
         var preview = development && config.GetValue<bool>("Authentication:AllowLocalDemo");
         var anyCredentials = new[] { "Adlumin:ApiKey", "Adlumin:TenantId", "AzureAd:TenantId", "AzureAd:ClientId", "AzureAd:ClientSecret", "IpInfo:ApiKey", "AbuseIpDb:ApiKey",
-            "MicrosoftGraph:TenantId", "MicrosoftGraph:ClientId", "MicrosoftGraph:ClientSecret", "GoogleAuthentication:ClientId", "GoogleAuthentication:ClientSecret" }
+            "MicrosoftGraph:TenantId", "MicrosoftGraph:ClientId", "MicrosoftGraph:ClientSecret", "GoogleAuthentication:ClientId", "GoogleAuthentication:ClientSecret",
+            "GoogleDrive:ServiceAccountJson", "GoogleDrive:ServiceAccountPath", "Remediation:Google:ServiceAccountJson", "Remediation:Google:ServiceAccountPath", "Remediation:SentinelOne:ApiToken" }
             .Any(key => !string.IsNullOrWhiteSpace(config[key]));
         if (provider == "None" && preview && !anyCredentials) return new(true);
         if (provider == "Google")

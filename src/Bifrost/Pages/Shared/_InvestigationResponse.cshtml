@@ -1,0 +1,57 @@
+@model Bifrost.Pages.IndexModel
+@inject Bifrost.Models.AccessMode Access
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@if (Configuration.GetValue<bool>("Remediation:Enabled"))
+{
+var allowed = Bifrost.Models.RemediationRules.Allowed(User,Access,Configuration);
+var canLoad = allowed && Model.Saved is not null && Model.Result?.IsDemo == false;
+<details class="panel user-remediation resource-response" id="resource-response" data-dashboard-widget="resource-response" open>
+<summary class="section-heading"><h2>Response &amp; Remediation</h2>@if(canLoad){<button type="submit" form="resource-status-form" id="resource-refresh" class="remediation-refresh" aria-label="Refresh resource status" title="Refresh resource status">↻</button>}</summary>
+@if(!allowed){<p class="remediation-note">The Bifrost.Remediator role is required.</p>}
+else if(!canLoad){<p class="remediation-note">Run a live investigation to verify response targets.</p>}
+else
+{
+<div class="remediation-content" data-no-email-links>
+<form method="post" asp-page="/InvestigationResponse" asp-page-handler="Status" id="resource-status-form">
+<input type="hidden" name="Investigation" value="@Model.Saved!.Id" /><input type="hidden" name="Selection" value="@(Model.SelectedFile?.Key ?? Model.SelectedMessage?.Key)" />
+</form>
+<p id="resource-status" role="status" aria-live="polite">Loading current resource status…</p>
+<div id="resource-messages" class="remediation-note"></div>
+<fieldset class="resource-target-fieldset"><legend>Select response targets</legend><div id="resource-targets" class="resource-targets"></div></fieldset>
+<p id="resource-selected" class="remediation-note"></p>
+<div id="resource-actions" class="response-actions" aria-label="Response actions"></div>
+<div id="resource-results-host"><section id="resource-results" class="response-results" hidden><h3>Response results</h3><progress id="resource-progress" max="1" value="0" aria-label="Completed response operations"></progress><ol id="resource-result-list"></ol></section></div>
+<details class="response-history"><summary>Remediation history <span id="resource-history-count"></span></summary>
+<div class="resource-history-filters"><label>Search history<input id="resource-history-search" type="search" placeholder="Target, analyst, reason or case" /></label><label>Result<select id="resource-history-outcome"><option value="">All results</option><option value="VerifiedSuccessful">Verified successful</option><option value="RequestAccepted">Request accepted</option><option value="VerificationPending">Verification pending</option><option value="Failed">Failed</option><option value="Skipped">Skipped</option><option value="Running">Running</option><option value="Queued">Queued</option></select></label></div><div id="resource-history"></div>
+</details>
+<p class="remediation-note"><a asp-page="/Settings" asp-route-section="response">Provider setup</a></p>
+</div>
+<dialog id="resource-confirm" class="ip-investigation-dialog resource-confirm" aria-labelledby="resource-confirm-title" data-no-email-links data-no-collapse>
+<h2 id="resource-confirm-title">Review response</h2><p id="resource-action-description"></p>
+<form method="post" asp-page="/InvestigationResponse" asp-page-handler="Prepare" id="resource-prepare-form" autocomplete="off">
+<input type="hidden" name="Investigation" value="@Model.Saved!.Id" /><input type="hidden" name="Selection" value="@(Model.SelectedFile?.Key ?? Model.SelectedMessage?.Key)" /><input type="hidden" name="Action" id="resource-action" />
+<div id="resource-chosen-targets"></div>
+<label id="resource-permission-field" hidden>Sharing permission<select name="Permission" id="resource-permission"></select></label>
+<label id="resource-recipient-field" hidden>Person's email<input type="email" name="Recipient" id="resource-recipient" maxlength="254" autocomplete="off" /></label>
+<div id="resource-link-fields" hidden>
+<label>Link access<select name="LinkScope" id="resource-link-scope"><option value="restricted">Restricted — existing people and groups only</option><option value="organization">People in the organization with the link</option><option value="anyone">Anyone with the link</option></select></label>
+<label id="resource-link-domain-field" hidden>Workspace domain<input name="LinkDomain" id="resource-link-domain" maxlength="253" autocomplete="off" placeholder="example.org" /></label>
+<p id="resource-link-impact" class="response-warning" role="status"></p>
+</div>
+<label id="resource-role-field" hidden>New access<select name="PermissionRole" id="resource-permission-role"><option value="read">View</option><option value="write">Edit</option></select></label>
+<label id="resource-owner-field" hidden>New owner's primary email<input type="email" name="NewOwner" id="resource-owner" maxlength="254" autocomplete="off" /><small>Use your primary Workspace email to take ownership.</small></label>
+<label>Reason (required)<textarea name="Reason" id="resource-reason" rows="2" maxlength="500" required></textarea></label>
+<label>Case / incident reference (optional)<input name="CaseReference" maxlength="200" /></label>
+<button type="submit" class="primary-button" id="resource-review">Review operations</button>
+</form>
+<form method="post" asp-page="/InvestigationResponse" asp-page-handler="Execute" id="resource-execute-form" autocomplete="off" hidden>
+<p class="response-warning">Only the listed operations will run. Completed actions are not automatically rolled back if another operation fails.</p>
+<p id="resource-review-reason"></p><ol id="resource-review-operations"></ol><p id="resource-expiry"></p>
+<input type="hidden" name="Operation" id="resource-plan" /><label id="resource-confirmation-label" for="resource-confirmation">Confirmation</label><input name="Confirmation" id="resource-confirmation" required autocomplete="off" spellcheck="false" />
+<button type="submit" class="primary-button" id="resource-execute" disabled>Confirm response</button>
+</form>
+<p id="resource-dialog-status" role="status" aria-live="polite"></p><button type="button" class="secondary-button" id="resource-cancel">Cancel</button>
+</dialog>
+}
+</details>
+}

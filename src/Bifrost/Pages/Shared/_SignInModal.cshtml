@@ -15,9 +15,9 @@
 <section id="sign-in-results" hidden aria-labelledby="sign-in-overview-title"><h3 id="sign-in-overview-title" class="dialog-section-heading">Sign-in overview</h3>
 <div class="sign-in-network-scope">
 <label class="network-toggle"><input type="checkbox" role="switch" id="sign-in-outside" aria-describedby="sign-in-network-help" />Only outside our network</label>
-<a asp-page="/Connections" asp-fragment="expected-authentication-networks">Edit network ranges</a>
+<a asp-page="/Settings" asp-route-section="networks">Edit network ranges</a>
 <p id="sign-in-network-status" role="status" aria-live="polite"></p>
-<p id="sign-in-network-help">Filters the entire overview using public source IPs and the ranges on Connections. Unknown, private and special-use source IPs are excluded when enabled.</p>
+<p id="sign-in-network-help">Filters the entire overview using public source IPs and the ranges in Settings. Unknown, private and special-use source IPs are excluded when enabled.</p>
 </div>
 <p id="sign-in-window" class="sign-in-window"></p>
 <dl id="sign-in-counts" class="sign-in-counts" aria-label="Loaded sign-in outcomes"></dl>

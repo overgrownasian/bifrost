@@ -22,9 +22,25 @@ public sealed class AuthenticationNetworks
 {
     private sealed record NetworkFile(int SchemaVersion, NamedNetwork[] Networks);
     private readonly string filePath;
+    private readonly SecureSettings? settings;
+    private long settingsRevision = -1;
     private readonly SemaphoreSlim saveLock = new(1, 1);
     private AuthenticationNetworkPolicy current;
     public AuthenticationNetworkPolicy Current => Volatile.Read(ref current);
+
+    public AuthenticationNetworks(SecureSettings settings, string legacyPath, IEnumerable<string> defaults) : this(legacyPath, defaults)
+    {
+        this.settings = settings;
+        if (settings.Read("networks") is { } saved)
+        {
+            settingsRevision = saved.Revision;
+            var document = JsonSerializer.Deserialize<NetworkFile>(saved.Json) ?? throw new SettingsException("The saved network settings are invalid.");
+            if (document.SchemaVersion != 1) throw new SettingsException("The saved network settings version is unsupported.");
+            current = Policy(document.Networks);
+        }
+        else if (current.Error is null)
+            settingsRevision = settings.Write("networks", JsonSerializer.Serialize(new NetworkFile(1, current.Networks.ToArray())), -1, "Server migration", "networks", ["Named networks"]);
+    }
 
     public AuthenticationNetworks(string filePath, IEnumerable<string> defaults)
     {
@@ -34,7 +50,7 @@ public sealed class AuthenticationNetworks
             if (File.Exists(filePath) && new FileInfo(filePath).Length > 131072) throw new FormatException();
             if (!File.Exists(filePath) && !defaults.Any())
             {
-                current = new([], "unconfigured", "No expected networks are configured. Add this organization's ranges on Connections to enable network checks and public IP enrichment.");
+                current = new([], "unconfigured", "No expected networks are configured. Add this organization's ranges in Settings to enable network checks and public IP enrichment.");
                 return;
             }
             if (!File.Exists(filePath)) current = Policy(Legacy(defaults));
@@ -52,7 +68,7 @@ public sealed class AuthenticationNetworks
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException)
-        { current = new([], "unavailable", "Expected authentication networks could not be loaded. Review and save the list on Connections; network checks are unavailable until it is fixed."); }
+        { current = new([], "unavailable", "Expected authentication networks could not be loaded. Review and save the list in Settings; network checks are unavailable until it is fixed."); }
     }
 
     public static string[] Parse(string? text)
@@ -103,14 +119,20 @@ public sealed class AuthenticationNetworks
     public Task SaveAsync(string text, string version, CancellationToken cancellationToken) =>
         SaveAsync(Parse(text).Select(cidr => new NamedNetwork(cidr, "Internal Address", true)), version, cancellationToken);
 
-    public async Task SaveAsync(IEnumerable<NamedNetwork> entries, string version, CancellationToken cancellationToken)
+    public async Task SaveAsync(IEnumerable<NamedNetwork> entries, string version, CancellationToken cancellationToken, string actor = "Server")
     {
         var next = Policy(entries);
         await saveLock.WaitAsync(cancellationToken);
         string? temporary = null;
         try
         {
-            if (version != Current.Version) throw new InvalidOperationException("The network list changed while you were editing. Reload Connections and try again.");
+            if (version != Current.Version) throw new InvalidOperationException("The network list changed while you were editing. Reload Settings and try again.");
+            if (settings is not null)
+            {
+                settingsRevision = settings.Write("networks", JsonSerializer.Serialize(new NetworkFile(1, next.Networks.ToArray())), settingsRevision, actor, "networks", ["Named networks"]);
+                Volatile.Write(ref current, next);
+                return;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
             temporary = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(new NetworkFile(1, next.Networks.ToArray()), new JsonSerializerOptions { WriteIndented = true }), cancellationToken);

@@ -59,7 +59,7 @@ Build-Package
     $published = Join-Path $root 'published-fixture'
     & (Join-Path $PSScriptRoot '../deploy/Publish-Package.ps1') -Commit $commit -OutputDirectory $published
     $bundle = Join-Path $published 'bundle'
-    $required = @('bifrost.zip','manifest.json','Install-Bifrost.ps1','Deploy-Iis.ps1','Test-Package.ps1','iis.settings.example.json','INSTALL.txt')
+    $required = @('bifrost.zip','manifest.json','Install-Bifrost.ps1','Grant-BifrostAdPermissions.ps1','Deploy-Iis.ps1','Test-Package.ps1','iis.settings.example.json','INSTALL.txt')
     Check (@($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $bundle $_)) }).Count -eq 0) 'published bundle includes all installer dependencies and instructions'
     & (Join-Path $bundle 'Test-Package.ps1') -PackageDirectory $bundle -ExpectedCommit $commit
     Check $true 'copied package validator runs independently of the repository'

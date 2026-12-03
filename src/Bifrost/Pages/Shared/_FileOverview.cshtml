@@ -1,9 +1,14 @@
 @model Bifrost.Pages.IndexModel
+@inject Bifrost.Models.AccessMode Access
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
 var file = Model.SelectedFile!;
 var sharing = file.Observations.Where(item => item.Category == "sharing").ToArray();
 var accessing = file.Observations.Where(item => item.Category == "access").ToArray();
 var loadHistory = Model.Saved?.Origin != "File investigation";
+var manageSharing = Bifrost.Models.RemediationRules.Allowed(User,Access,Configuration) && Model.Saved is not null && Model.Result?.IsDemo == false &&
+    (file.Identity.Provider == "Google Drive" && Configuration.GetValue<bool>("Remediation:Files:GoogleEnabled") ||
+     file.Identity.Provider == "Microsoft 365" && Configuration.GetValue<bool>("Remediation:Files:MicrosoftEnabled"));
 }
 <section class="panel file-overview" aria-labelledby="file-title">
 <div class="file-heading"><div>
@@ -53,7 +58,14 @@ else {
 @if (accessing.Length == 0) { <p>No access events found in this window.</p> }
 </details>
 </section>
-<section aria-labelledby="file-current-access-title"><h3 id="file-current-access-title">Current provider permissions</h3>
+<section aria-labelledby="file-current-access-title" class="file-current-permissions" data-no-email-links>
+<div class="file-current-heading"><h3 id="file-current-access-title">Current provider permissions</h3>
+@if(manageSharing){<button type="submit" form="resource-status-form" id="file-sharing-refresh" class="remediation-refresh" aria-label="Refresh current provider permissions" title="Refresh current provider permissions">↻</button>}
+</div>
+@if(manageSharing){
+<p id="file-sharing-status" class="file-note" role="status" aria-live="polite">Loading current permissions…</p>
+<div id="file-sharing-management"></div><div id="file-sharing-results"></div>
+}else{
 <div id="file-access-content"><partial name="_FileAccess" model="@(Model.FileAccess ?? new FileAccessSnapshot("not-checked", file.Identity.Provider, DateTimeOffset.UtcNow, "Check the hosting provider for current file metadata and permissions.", []))" /></div>
 @if (Model.Saved is { } accessSaved && !Model.Result!.IsDemo && file.Identity.Provider is "Microsoft 365" or "Google Drive") {
 <form method="post" asp-page="/FileAccess" id="file-access-form" class="file-actions">
@@ -61,6 +73,7 @@ else {
 <button type="submit" class="secondary-button">Check current access</button><span id="file-access-status" role="status"></span>
 </form>
 } else { <p class="file-note">Current permission lookup is available for Microsoft 365 and Google Drive files with a configured data connection.</p> }
+}
 </section>
 </div>
 @if (file.Names.Length > 1) { <details><summary>Names observed (@file.Names.Length)</summary><ul>@foreach (var name in file.Names) { <li>@name</li> }</ul></details> }

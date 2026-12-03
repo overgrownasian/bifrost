@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Identity.Web;
 using Microsoft.IdentityModel.JsonWebTokens;
 
+bool restartApplication;
+do
+{
 var builder = WebApplication.CreateBuilder(args);
 if (builder.Configuration["BIFROST_CONFIG_FILE"] is { Length: > 0 } configurationFile)
 {
@@ -26,9 +29,22 @@ if (builder.Environment.IsDevelopment())
             .AddEnvironmentVariables()
             .AddCommandLine(args);
 }
-var access = AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
 var storage = ServerStorage.FromConfiguration(builder.Configuration, builder.Environment);
+var settingsDirectory = Path.Combine(builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
+    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory, "settings");
+var settings = SecureSettings.OpenForServer(settingsDirectory);
+if (settings.Read("configuration") is null) AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
+settings.Initialize(builder.Configuration);
+var access = AccessMode.FromConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddSingleton(settings);
+builder.Services.AddSingleton<ServerRestart>();
+builder.Services.AddHostedService(services => services.GetRequiredService<ServerRestart>());
+builder.Services.AddSingleton(new SettingsMigration(settings,
+    builder.Environment.IsDevelopment() ? Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "../../.env")) : null,
+    builder.Configuration["BIFROST_CONFIG_FILE"]));
 builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton(new IpFeedSettings(settings, Path.Combine(storage.Directory, "ip-feed-settings.json")));
+builder.Services.AddSingleton(new CustomIpSources(settings));
 builder.Services.AddSingleton(new UserViewPreferences(Path.Combine(
     builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory,
@@ -123,6 +139,10 @@ else
 }
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("Admin", policy => policy.RequireAuthenticatedUser().RequireRole("Bifrost.Investigator")
+        .RequireAssertion(context => SettingsCatalog.Allowed(context.User, access, builder.Configuration)));
+    options.AddPolicy("Remediate", policy => policy.RequireAuthenticatedUser().RequireRole("Bifrost.Investigator")
+        .RequireAssertion(context => RemediationRules.Allowed(context.User, access, builder.Configuration)));
     options.FallbackPolicy = access.LocalDemo
         ? new AuthorizationPolicyBuilder().RequireAssertion(_ => true).Build()
         : new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireRole("Bifrost.Investigator").Build();
@@ -146,7 +166,7 @@ builder.Services.AddHttpClient("FileProviders", client => {
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<InvestigationCache>();
 builder.Services.AddSingleton(serviceProvider => new AuthenticationNetworks(
-    Path.Combine(storage.Directory, "authentication-networks.json"),
+    settings, Path.Combine(storage.Directory, "authentication-networks.json"),
     builder.Configuration.GetSection("AuthenticationNetworks:ExpectedCidrs").Get<string[]>() ?? []));
 builder.Services.AddOptions<IpInfoOptions>().BindConfiguration("IpInfo")
     .Validate(o => o.IsValid(), "IPinfo settings are invalid. See README.").ValidateOnStart();
@@ -166,7 +186,7 @@ builder.Services.AddHttpClient("ApplePrivateRelay", client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Bifrost/1.0");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate }).RemoveAllLoggers();
 builder.Services.AddSingleton(services => new ApplePrivateRelayService(services.GetRequiredService<IHttpClientFactory>(),
-    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApplePrivateRelayOptions>>(), Path.Combine(storage.Directory, "ip-context"), services.GetRequiredService<TimeProvider>()));
+    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ApplePrivateRelayOptions>>(), Path.Combine(storage.Directory, "ip-context"), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IpFeedSettings>()));
 builder.Services.Configure<IpReputationOptions>(builder.Configuration.GetSection("IpReputation"));
 builder.Services.AddHttpClient("ReputationFeeds", client =>
 {
@@ -175,7 +195,13 @@ builder.Services.AddHttpClient("ReputationFeeds", client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Bifrost/1.0");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate }).RemoveAllLoggers();
 builder.Services.AddSingleton(services => new IpReputationService(services.GetRequiredService<IHttpClientFactory>(),
-    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IpReputationOptions>>(), Path.Combine(storage.Directory, "reputation"), services.GetRequiredService<ManagedIpBlocklist>()));
+    services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IpReputationOptions>>(), Path.Combine(storage.Directory, "reputation"), services.GetRequiredService<ManagedIpBlocklist>(), services.GetRequiredService<IpFeedSettings>(), services.GetRequiredService<CustomIpSources>(), services.GetRequiredService<TimeProvider>()));
+builder.Services.AddHttpClient("CustomEdlFeeds", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+    client.MaxResponseContentBufferSize = IpReputationService.MaxBytes;
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Bifrost/1.0");
+}).ConfigurePrimaryHttpMessageHandler(EdlHttp.Handler).RemoveAllLoggers();
 builder.Services.AddHostedService<ReputationRefreshWorker>();
 builder.Services.AddOptions<AbuseIpDbOptions>().BindConfiguration("AbuseIpDb")
     .Validate(options => options.IsValid(), "AbuseIPDB settings are invalid. See README.").ValidateOnStart();
@@ -202,8 +228,31 @@ builder.Services.AddHttpClient("GraphSafeLinks", client =>
 builder.Services.AddScoped<GraphSafeLinksService>();
 builder.Services.AddScoped<AdluminEmailSummaryService>();
 builder.Services.AddScoped<GraphEmailSummaryService>();
+builder.Services.AddHttpClient("Remediation", client => {
+    client.Timeout = TimeSpan.FromSeconds(25);
+    client.MaxResponseContentBufferSize = 256 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddScoped<RemediationHttp>();
+builder.Services.AddScoped<ActiveDirectoryRemediation>();
+builder.Services.AddScoped<IActiveDirectoryLookup>(services => services.GetRequiredService<ActiveDirectoryRemediation>());
+builder.Services.AddScoped<IRemediationDirectory>(services => services.GetRequiredService<ActiveDirectoryRemediation>());
+builder.Services.AddScoped<IRemediationDirectory, EntraRemediation>();
+builder.Services.AddScoped<IRemediationDirectory, GoogleUserRemediation>();
+builder.Services.AddScoped<UserRemediationService>();
+builder.Services.AddScoped<ResourceHttp>();
+builder.Services.AddScoped<IResourceResponder,FileResponder>();
+builder.Services.AddScoped<IResourceResponder,MailResponder>();
+builder.Services.AddScoped<IResourceResponder,DeviceResponder>();
+foreach(var kind in new[]{InvestigationKind.IP,InvestigationKind.URL})
+    builder.Services.AddScoped<IResourceResponder>(services=>new NetworkResponder(kind,services.GetRequiredService<ManagedIpBlocklist>(),services.GetRequiredService<RemediationStore>(),services.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<InvestigationResponseService>();
+builder.Services.AddSingleton(_ => new RemediationStore(Path.Combine(
+    builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataDirectory"])
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bifrost") : storage.Directory, "remediation")));
 
 var app = builder.Build();
+var restart = app.Services.GetRequiredService<ServerRestart>();
+var managedByIis = ServerRestart.ManagedByIis(app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>());
 app.UseExceptionHandler("/Error");
 if (!access.LocalDemo)
 {
@@ -230,10 +279,16 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/healthz", () => Results.Json(new {
     status = "healthy",
+    instance = restart.Instance,
+    restarting = restart.Pending,
     version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion
 })).AllowAnonymous();
 app.MapRazorPages();
 app.MapGet(ManagedIpBlocklist.FeedPath, ManagedIpBlocklist.Feed).AllowAnonymous();
+app.MapGet(RemediationStore.UrlFeedPath, RemediationStore.UrlFeed).AllowAnonymous();
 app.Run();
+// IIS owns its worker lifecycle. Standalone hosting rebuilds all application services and configuration.
+restartApplication = restart.RestartApplication && !managedByIis;
+} while (restartApplication);
 
 public partial class Program;

@@ -1,0 +1,98 @@
+@page
+@model Bifrost.Pages.SettingsModel
+@using Bifrost.Services
+@{ ViewData["Title"] = "Settings · " + Model.CurrentSection.Title; }
+<div class="settings-workspace" data-no-collapse data-no-email-links>
+<header class="settings-header"><div><h1>Settings</h1><p>Configure this Bifrost deployment.</p></div><span class="settings-access">⛨ Administrator</span></header>
+@if (Model.Recovery) { <p class="notice warning" role="alert">Sign-in recovery mode is active. Correct the saved sign-in settings, remove BIFROST_SETTINGS_RECOVERY and restart.</p> }
+@if (Model.RestartRequired) { <p class="settings-banner" role="status"><strong>Restart required</strong> Saved connection and access changes will apply when Bifrost restarts. Network and feed controls apply immediately. <a asp-page="/Settings" asp-route-section="system" asp-fragment="settings-restart">Restart Bifrost</a></p> }
+@if (Model.StatusMessage is { } message && Model.Section != "networks") { <p class="settings-banner settings-saved" role="status">✓ @message</p> }
+<div class="settings-shell">
+<aside class="settings-navigation" aria-label="Settings navigation">
+<label for="settings-search">Find a setting</label><input id="settings-search" type="search" placeholder="Search settings…" autocomplete="off" aria-controls="settings-search-results" />
+<nav aria-label="Settings categories">
+@foreach (var category in SettingsCatalog.Sections) {
+<a asp-page="/Settings" asp-route-section="@category.Id" class="@(Model.Section==category.Id?"selected":"")" aria-current="@(Model.Section==category.Id?"page":null)"><span aria-hidden="true">@category.Glyph</span><span>@category.Title</span></a>
+}
+</nav><p class="settings-nav-note">One organization per deployment.<br />Secrets stay on the server.</p>
+</aside>
+<div class="settings-main">
+<section id="settings-search-results" aria-label="Setting search results" hidden><h2>Matching settings</h2><p id="settings-search-empty" hidden>No matching settings.</p>
+<a asp-page="/Settings" asp-route-section="system" asp-fragment="settings-restart" data-setting-search="restart server Bifrost application apply saved settings"><strong>Restart Bifrost</strong><span>System / Apply saved configuration</span></a>
+<a asp-page="/Settings" asp-route-section="intelligence" asp-fragment="custom-ip-sources" data-setting-search="custom EDL IP reputation source URL schedule refresh watchlist feed"><strong>Custom EDL sources</strong><span>IP intelligence / Add or manage a watchlist</span></a>
+@foreach(var field in SettingsCatalog.Fields) {
+<a asp-page="/Settings" asp-route-section="@field.Section" asp-fragment="@field.Id" data-setting-search="@(field.Label+" "+field.Group+" "+field.Help)"><strong>@field.Label</strong><span>@SettingsCatalog.Sections.First(s=>s.Id==field.Section).Title / @field.Group</span></a>
+}
+@foreach(var category in SettingsCatalog.Sections.Where(s=>s.Id is "networks" or "intelligence" or "system")) {
+<a asp-page="/Settings" asp-route-section="@category.Id" data-setting-search="@(category.Title+" "+category.Description)"><strong>@category.Title</strong><span>@category.Description</span></a>
+}
+</section>
+<div id="settings-section-content">
+<header class="settings-section-header"><div><h2>@Model.CurrentSection.Title</h2><p>@Model.CurrentSection.Description</p></div>@if(SettingsCatalog.Fields.Any(f=>f.Section==Model.Section)){<span class="settings-restart-note">Applies after restart</span>}</header>
+<div asp-validation-summary="All" class="validation-summary" role="alert"></div>
+@if(SettingsCatalog.Fields.Any(f=>f.Section==Model.Section)) {
+<form method="post" asp-page-handler="Save" enctype="multipart/form-data" class="settings-form" autocomplete="off">
+<input type="hidden" asp-for="Section" /><input type="hidden" asp-for="SettingsVersion" />
+@foreach(var group in SettingsCatalog.Fields.Where(f=>f.Section==Model.Section).GroupBy(f=>f.Group)) {
+<fieldset class="settings-card"><legend>@group.Key</legend><div class="settings-fields">
+@foreach(var field in group) {
+<div class="setting-field @(field.List||field.Secret?"setting-wide":"")" id="@field.Id">
+<label for="@(field.Id+"-input")">@field.Label</label>
+@if(field.Secret) {
+<div class="setting-secret"><span class="settings-credential-status">@(Model.ConfiguredSecrets.Contains(field.Key)?"● Stored securely":"○ Not configured")</span><select id="@(field.Id+"-action")" name="SecretAction[@field.Key]" aria-label="@field.Label action" data-secret-target="@(field.Id+"-input")"><option value="keep">Keep current</option><option value="replace">Replace</option><option value="clear">Remove</option></select></div>
+@if(field.Kind=="credential") { <input id="@(field.Id+"-input")" name="Credential[@field.Key]" type="file" accept=".json,application/json" aria-describedby="@(field.Id+"-help")" disabled hidden /> }
+else { <input id="@(field.Id+"-input")" name="Values[@field.Key]" type="password" maxlength="4096" autocomplete="new-password" placeholder="Enter replacement secret" aria-describedby="@(field.Id+"-help")" disabled hidden /> }
+}
+else if(field.Kind is "bool" or "select") {
+<select id="@(field.Id+"-input")" name="Values[@field.Key]" aria-describedby="@(field.Id+"-help")">
+@foreach(var choice in field.Kind=="bool"?new[]{"true","false"}:field.Choices??[]) { <option value="@choice" selected="@(Model.DisplayValues[field.Key]==choice)">@(field.Kind=="bool"?choice=="true"?"Enabled":"Disabled":choice)</option> }
+</select>
+}
+else if(field.List) { <textarea id="@(field.Id+"-input")" name="Values[@field.Key]" rows="3" maxlength="32768" spellcheck="false" aria-describedby="@(field.Id+"-help")">@Model.DisplayValues[field.Key]</textarea> }
+else { <input id="@(field.Id+"-input")" name="Values[@field.Key]" value="@Model.DisplayValues[field.Key]" type="@(field.Kind=="pages"?"number":field.Kind=="email"?"email":"text")" maxlength="4096" min="@(field.Kind=="pages"?"1":null)" max="@(field.Kind=="pages"?"20":null)" spellcheck="false" aria-describedby="@(field.Id+"-help")" /> }
+<small id="@(field.Id+"-help")">@field.Help @if(field.List){<span>One entry per line or comma-separated.</span>}</small>
+</div>
+}
+</div></fieldset>
+}
+@if(Model.Section=="access") { <div class="settings-access-warning"><p>Use Entra app role <strong>Bifrost.Admin</strong> alongside <strong>Bifrost.Investigator</strong>. Remediator access remains separate. Incorrect sign-in credentials can lock users out after restart.</p><label><input type="checkbox" name="AcknowledgeAccess" value="true" required /> I have reviewed the sign-in settings and have server access for recovery.</label></div> }
+<div class="settings-save-bar"><button type="submit" class="primary-button">Save @Model.CurrentSection.Title.ToLowerInvariant()</button><span>Encrypted storage · changes audited</span></div>
+<noscript><p>Enable JavaScript to replace credentials. Other settings can be edited without it.</p></noscript>
+</form>
+}
+@if(Model.Section=="networks") { <partial name="_SettingsNetworks" model="Model" /> }
+@if(Model.Section=="intelligence") { <partial name="_SettingsFeeds" model="Model" /> }
+@if(Model.Section is "connections" or "response" or "access") {
+<details class="settings-help"><summary>Permissions and setup reference</summary>
+@if(Model.Section=="access") {
+<p>Entra uses a single-tenant Web application, HTTPS /signin-oidc and /signout-callback-oidc callbacks, and the Bifrost.Investigator app role. Assign Bifrost.Admin to administrators and Bifrost.Remediator to responders. Role changes require a fresh sign-in.</p>
+<p>Google sign-in uses an OAuth Web client with HTTPS /signin-google, a verified Workspace identity, an allowed domain and an explicitly listed investigator. Google administrators and remediators use the separate lists here.</p>
+}
+else if(Model.Section=="response") {
+<p>Entra: Microsoft Graph application permissions User.Read.All, User.EnableDisableAccount.All, User-PasswordProfile.ReadWrite.All and User.RevokeSessions.All, with admin consent. Password and enable/disable operations also need an appropriate directory role on the application.</p>
+<p>AD: the server must reach the configured DC and have the ActiveDirectory PowerShell module. Delegate password reset, pwdLastSet and userAccountControl rights to the worker identity in the permitted user OU; preferably use a gMSA. IIS identity and OS delegation are configured on the server.</p>
+<p>Google: enable Admin SDK and domain-wide delegation for admin.directory.user and admin.directory.user.security. The delegated administrator needs appropriate user-read, suspension and security privileges. Password resets stay with AD/Entra.</p>
+}
+else {
+<p>Adlumin needs its tenant-specific API key and tenant ID. Graph is optional and independent of investigator sign-in. AuditLog.Read.All application permission supplies sign-ins; Policy.Read.ConditionalAccess adds applied policy details. Microsoft requires the appropriate Entra licensing.</p>
+<p>Defender click history uses ThreatHunting.Read.All and requires Defender advanced hunting and Safe Links tracking. File metadata and current Microsoft permissions use Sites.Read.All. Grant application permissions with admin consent.</p>
+<p>Google Drive uses drive.metadata.readonly with an appropriate service account and delegated Workspace identity. Group membership and conditional access policies are not expanded. User behavior still summarizes the evidence collected by Adlumin.</p>
+}
+</details>
+}
+@if(Model.Section=="system") {
+<partial name="_SettingsRestart" model="Model" />
+<section class="settings-card"><h3>Secure storage</h3><dl class="settings-facts"><dt>Configuration store</dt><dd>Encrypted SQLite database</dd><dt>Key protection</dt><dd>ASP.NET Core Data Protection / Windows DPAPI</dd><dt>Data directory</dt><dd>@Model.SettingsDirectory</dd><dt>Current configuration</dt><dd>Revision @Model.SettingsVersion @(Model.RestartRequired?"· restart pending":"· active")</dd></dl>
+<p>Database values and Google service-account keys are encrypted. The encryption key ring is separate and protected by Windows. Protect this folder with filesystem permissions and include it in your server backup.</p>
+<p>Restart Bifrost above to apply saved connection settings. Storage location, IIS bindings, app-pool identity and recovery controls remain server bootstrap settings.</p></section>
+<section class="settings-card"><h3>Migration and recovery</h3><p>Existing environment and server settings are imported on first startup. The database then takes precedence. Empty credentials stay empty and never fall back to an old secret file.</p>
+@if(Model.MigrationError is { } migrationError){<p class="warning-text">@migrationError</p>}
+else if(Model.LegacyEntries>0){<p>@Model.LegacyEntries migrated entries remain in legacy configuration. Cleanup verifies an encrypted backup, then removes only values that match the database. Other server settings are preserved.</p><form method="post" asp-page-handler="CleanMigration"><button class="secondary-button" type="submit">Remove migrated legacy values</button></form>}
+else{<p class="settings-clean">✓ No managed values remain in the legacy configuration files.</p>}
+<p>To recover sign-in, configure known-good sign-in values in the server bootstrap configuration, set BIFROST_SETTINGS_RECOVERY=true, and restart. Sign in as an administrator, correct Settings, then remove recovery mode and restart.</p><p>Do not move this database to another server without a credential/key migration plan. Windows-protected keys are bound to this machine. Original Google key files are not deleted; remove them separately if no other application needs them.</p></section>
+<section class="settings-card"><h3>Recent configuration changes</h3><p>Records field names, administrator and time. Credential values are never included.</p><div class="settings-audit">
+@foreach(var change in Model.Changes) { <article><div><strong>@change.Section</strong><time data-reputation-time datetime="@change.At">@change.At</time></div><p>@change.Actor</p><small>@change.Keys</small></article> }
+</div></section>
+}
+</div></div></div></div>
+@section Scripts { <link rel="stylesheet" href="~/css/settings.css" asp-append-version="true" /><script src="~/js/settings.js" asp-append-version="true" defer></script><script src="~/js/server-restart.js" asp-append-version="true" defer></script><script src="~/js/network-ranges.js" asp-append-version="true" defer></script> }

@@ -45,6 +45,8 @@ jobs:
         run: |
           .\tests\deployment.checks.ps1
           .\tests\installer.checks.ps1
+          .\tests\remediation-ad.checks.ps1
+          .\tests\ad-delegation.checks.ps1
       - name: Publish IIS package
         shell: pwsh
         env:

@@ -7,6 +7,8 @@
 <title>@ViewData["Title"] · BIFROST</title>
 <link rel="icon" href="~/mark.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/user-remediation.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/investigation-response.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/sign-in-modal.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/user-sign-in-logs.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/time-range.css" asp-append-version="true" />
@@ -26,7 +28,7 @@
 <aside class="rail" aria-label="Workspace">
 <a class="brand" asp-page="/Index" asp-route-kind="user" aria-label="BIFROST home"><img src="~/mark.svg" width="34" height="40" alt="" /><span>BIFROST<small>@(string.IsNullOrWhiteSpace(Configuration["Organization:Name"]) ? "Security investigations" : Configuration["Organization:Name"])</small></span></a>
 <div class="rail-divider"></div>
-<details class="workspace-navigation" open><summary>Investigations and connections</summary>
+<details class="workspace-navigation" open><summary>Investigations and settings</summary>
 <nav aria-label="Main navigation">
 @foreach (var type in InvestigationType.All)
 {
@@ -39,7 +41,9 @@
 }
 }
 <a asp-page="/EvidenceLocker/Index" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString()?.StartsWith("/EvidenceLocker/") == true ? "page" : null)"><span aria-hidden="true">▥</span> Evidence locker</a>
-<a asp-page="/Connections" class="nav-link settings-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Connections" ? "page" : null)"><span aria-hidden="true">◇</span> Connections</a>
+@if (Bifrost.Services.SettingsCatalog.Allowed(User, Access, Configuration)) {
+<a asp-page="/Settings" class="nav-link settings-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Settings" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Settings" ? "page" : null)"><span aria-hidden="true">⚙</span> Settings</a>
+}
 <a asp-page="/Blocklist" class="nav-link @(ViewContext.RouteData.Values["page"]?.ToString() == "/Blocklist" ? "current" : "")" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Blocklist" ? "page" : null)"><span aria-hidden="true">⊘</span> IP blocklist</a>
 </nav></details>
 <div class="operator"><span class="operator-avatar" aria-hidden="true">@(Access.LocalDemo ? "D" : Access.Provider == "Google" ? "G" : "E")</span><div><strong>@(Access.LocalDemo ? "Local preview" : User.Identity?.Name ?? Access.ProviderLabel)</strong><small>@(Access.LocalDemo ? "Sample data only" : Access.ProviderLabel + " authentication")</small></div></div>
@@ -53,7 +57,7 @@
 {
     var scope = ViewContext.RouteData.Values["page"]?.ToString() ?? "/Index";
     if (scope == "/Index") scope += ":" + (ViewData["InvestigationKind"]?.ToString() ?? "User");
-    <partial name="_ViewCustomization" model="scope" />
+    @if (scope is not ("/Settings" or "/Connections")) { <partial name="_ViewCustomization" model="scope" /> }
 }
 @RenderBody()<footer class="workspace-footer"><span>BIFROST / Security investigations</span><span>Evidence first. Actions later.</span></footer></main>
 </div>
@@ -77,6 +81,10 @@
 <script src="~/js/event-inspector-modal.js" asp-append-version="true" defer></script>
 <script src="~/js/email-addresses.js" asp-append-version="true" defer></script>
 <script src="~/js/site.js" asp-append-version="true" defer></script>
+<script src="~/js/user-remediation-model.js" asp-append-version="true" defer></script>
+<script src="~/js/user-remediation.js" asp-append-version="true" defer></script>
+<script src="~/js/investigation-response-model.js" asp-append-version="true" defer></script>
+<script src="~/js/investigation-response.js" asp-append-version="true" defer></script>
 <script src="~/js/email-summary.js" asp-append-version="true" defer></script>
 <script src="~/js/email-display-name.js" asp-append-version="true" defer></script>
 @await RenderSectionAsync("Scripts", required: false)

@@ -4,7 +4,7 @@
     if (!grid || !preferences) return;
     const panels = [...grid.querySelectorAll("[data-dashboard-widget]")];
     if (!panels.length) return;
-    const defaults = { "connected-evidence": 7, "user-behavior": 5, activity: 5, "sign-in-logs": 12, timeline: 7, inspector: 5 };
+    const defaults = { "connected-evidence": 7, "user-behavior": 5, activity: 5, "user-remediation": 12, "resource-response": 12, "sign-in-logs": 12, timeline: 7, inspector: 5 };
     const slots = [], byId = new Map();
     let gesture = null;
     function collapsed(slot) { return slot.panel.tagName === "DETAILS" ? !slot.panel.open : slot.panel.classList.contains("is-collapsed"); }

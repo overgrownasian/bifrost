@@ -1,0 +1,18 @@
+@model Bifrost.Pages.SettingsModel
+<section class="settings-card settings-restart" id="settings-restart">
+<div class="settings-restart-heading"><div><h3>Restart Bifrost</h3><p>Apply saved settings and restart this application.</p></div><span class="settings-restart-note">@(Model.RestartRequired?"Saved changes pending":"Configuration is active")</span></div>
+<p>Investigators will briefly lose access. Cached investigations are cleared; evidence saved to cases is retained. Finish active remediation and save your work first.</p>
+<button type="button" class="secondary-button" id="server-restart-open" disabled>Restart Bifrost…</button>
+<p id="server-restart-status" role="status" aria-live="polite">@(Model.RestartPending?"A restart is already in progress.":"")</p>
+<noscript><p>Enable JavaScript to confirm the restart and monitor Bifrost as it comes back online.</p></noscript>
+<dialog id="server-restart-dialog" class="ip-investigation-dialog" aria-labelledby="server-restart-title">
+<h2 id="server-restart-title">Restart Bifrost?</h2>
+<p>This applies saved settings for everyone. Active searches and remediation may be interrupted. Unsaved settings on other pages will not be applied.</p>
+<form method="post" asp-page="/Settings" asp-page-handler="Restart" id="server-restart-form" data-health-url="@Url.Content("~/healthz")" data-return-url="@Url.Page("/Settings",new{section="system"})" data-pending="@Model.RestartPending.ToString().ToLowerInvariant()" autocomplete="off">
+<input type="hidden" name="Instance" value="@Model.ServerInstance" /><input type="hidden" name="SettingsVersion" value="@Model.SettingsVersion" />
+<label for="server-restart-confirmation">Type RESTART to confirm</label><input id="server-restart-confirmation" name="Confirmation" autocomplete="off" spellcheck="false" required maxlength="7" />
+<div class="settings-restart-buttons"><button type="submit" class="primary-button" id="server-restart-submit" disabled>Restart now</button><button type="button" class="secondary-button" id="server-restart-cancel">Cancel</button></div>
+</form>
+<p id="server-restart-error" role="alert"></p>
+</dialog>
+</section>

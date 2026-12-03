@@ -106,6 +106,7 @@ internal static class OrganizationChecks
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseContentRoot(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Bifrost"))).UseEnvironment("Testing");
+            builder.UseSetting("Storage:DataDirectory", Path.Combine(Path.GetTempPath(), "bifrost-google-settings-" + Guid.NewGuid().ToString("N")));
             builder.UseSetting("ApplePrivateRelay:Enabled", "false");
             builder.UseSetting("IpReputation:Enabled", "false");
             foreach (var (key, value) in Settings().Where(pair => !pair.Key.StartsWith("Adlumin:"))) builder.UseSetting(key, value);
