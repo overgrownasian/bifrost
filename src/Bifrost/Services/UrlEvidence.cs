@@ -1,12 +1,47 @@
 using System.Net;
 using System.Text.Json;
 using Bifrost.Models;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Bifrost.Services;
 
 // Search activity destinations, not URLs in email bodies, file metadata or narrative text.
 public static class UrlEvidence
 {
+    // Google's supported search domains: https://www.google.com/supported_domains
+    private static readonly HashSet<string> GoogleDomains = """
+        com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo com.br bs bt co.bw by com.bz
+        ca cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm com.do dz com.ec ee com.eg es com.et fi com.fj fm fr
+        ga ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr
+        com.kw kz la com.lb li lk co.ls lt lu lv com.ly co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni
+        ne nl no com.np nr nu co.nz com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro ru rw com.sa com.sb sc se com.sg
+        sh si sk com.sl sn so sm sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy co.uz com.vc co.ve co.vi
+        com.vn vu ws rs co.za co.zm co.zw cat
+        """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(suffix => "google." + suffix).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static SecurityEvent EnrichSearch(SecurityEvent item)
+    {
+        if (item.Facts.Any(fact => fact.Label == "Google search query") || Read(item) is not { } activity) return item;
+        var query = activity.Urls.Select(GoogleSearchQuery).FirstOrDefault(value => value is not null);
+        if (query is null) return item;
+        var preview = query.Length > 200 ? query[..200] + "…" : query;
+        return item with {
+            Summary = "Google search: “" + preview + "”. " + item.Summary,
+            Facts = new[] { new EvidenceFact("Google search query", query.Length > 4096 ? query[..4096] + "…" : query) }.Concat(item.Facts).ToArray()
+        };
+    }
+
+    private static string? GoogleSearchQuery(string value)
+    {
+        if (value.Length > 16384 || value.Any(char.IsControl) || value.StartsWith('/')) return null;
+        if (!Uri.TryCreate(value.Contains("://") ? value : "https://" + value, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0 || uri.AbsolutePath is not ("/search" or "/webhp" or "/")) return null;
+        var host = uri.IdnHost.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.IdnHost[4..] : uri.IdnHost;
+        if (!GoogleDomains.Contains(host)) return null;
+        if (!QueryHelpers.ParseQuery(uri.Query).TryGetValue("q", out var query)) return null;
+        return query.Count == 1 && !string.IsNullOrWhiteSpace(query[0]) && !query[0]!.Any(char.IsControl) ? query[0]!.Trim() : null;
+    }
+
     public static UrlActivity? Read(SecurityEvent item)
     {
         if (item.UrlActivity is not null) return item.UrlActivity;

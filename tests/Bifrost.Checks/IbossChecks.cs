@@ -48,6 +48,11 @@ internal static class IbossChecks
         var escaped = Normalize(Extension.Replace("request=https://ws.example.test", @"request=https://ws.example.test/?a\=1&b\=2"));
         check(Fact(escaped, "URL") == "https://ws.example.test/?a=1&b=2" && Fact(escaped, "User agent")!.Contains("Windows NT 10.0; Win64; x64"),
             "CEF escaping and spaces in browser headers preserve request metadata");
+        var google = Normalize(Extension.Replace("request=https://ws.example.test", @"request=https://www.google.com/search?q\=district+calendar&client\=chrome").Replace("dhost=ws.example.test", "dhost=www.google.com").Replace("act=Allowed", "act=Blocked"));
+        check(Fact(google, "Google search query") == "district calendar" && google.Summary.StartsWith("Google search: “district calendar”.") && google.Title == "Web request blocked: www.google.com",
+            "iboss CEF search terms appear in timeline and inspector while preserving the blocked outcome");
+        var directGoogle = EventNormalizer.Normalize(JsonSerializer.SerializeToElement(new { username = "alex", url = "https://www.google.com/search?q=direct+query", action = "Allowed" }), "iboss_api", new());
+        check(Fact(directGoogle, "Google search query") == "direct query" && directGoogle.Summary.StartsWith("Google search: “direct query”."), "direct iboss API records receive the same Google search enrichment");
         var blocked = Normalize(Extension.Replace("act=Allowed", "act=Blocked"));
         check(new[] { item, blocked, Normalize(Extension.Replace("act=Allowed", "act=Connect Request")) }.All(e => e.BehaviorCategories.SequenceEqual(new[] { "web-browsing" })),
             "iboss allowed, blocked and connection-request records all participate in Web Browsing");

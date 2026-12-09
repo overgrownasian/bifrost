@@ -9,7 +9,7 @@ namespace Bifrost.Pages;
 [Authorize(Policy = "Admin")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequestSizeLimit(262144)]
-public sealed class SettingsModel(AuthenticationNetworks networks, AccessMode access, IpReputationService reputation, ApplePrivateRelayService privateRelay, SecureSettings settings, IConfiguration configuration, SettingsMigration migration, CustomIpSources customSources, ServerRestart restart) : PageModel
+public sealed class SettingsModel(AuthenticationNetworks networks, AccessMode access, IpReputationService reputation, ApplePrivateRelayService privateRelay, SecureSettings settings, IConfiguration configuration, SettingsMigration migration, CustomIpSources customSources, ServerRestart restart, IbossService iboss) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Section { get; set; }
     [BindProperty] public long SettingsVersion { get; set; }
@@ -53,6 +53,23 @@ public sealed class SettingsModel(AuthenticationNetworks networks, AccessMode ac
         catch(SettingsException error){return new JsonResult(new{error=error.Message}){StatusCode=StatusCodes.Status409Conflict};}
         catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {return new JsonResult(new{error="The restart could not be audited. Check the settings database and server permissions; no restart was requested."}){StatusCode=503};}
+    }
+    public async Task<IActionResult> OnPostTestIbossAsync(CancellationToken cancellationToken)
+    {
+        if (!CanEdit) return StatusCode(403);
+        if (settings.Configuration().Revision != settings.ActiveRevision)
+        {
+            StatusMessage = "Restart Bifrost to apply saved settings before testing the iboss connection.";
+            return RedirectToPage("/Settings", new { section = "connections" });
+        }
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(45));
+        try { StatusMessage = await iboss.TestAsync(budget.Token); }
+        catch (IbossException error) { StatusMessage = error.Message; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { StatusMessage = "The iboss connection test timed out. Check connectivity to the configured cloud and reporting hosts."; }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or IOException or FormatException)
+        { StatusMessage = "The iboss connection test failed. Check the key, hostnames and reporting access in Settings."; }
+        return RedirectToPage("/Settings", new { section = "connections" });
     }
     private void LoadConfiguration()
     {

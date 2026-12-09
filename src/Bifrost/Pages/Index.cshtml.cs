@@ -8,7 +8,7 @@ namespace Bifrost.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class IndexModel(InvestigationService investigations, GraphConnection graph, InvestigationCache cache,
-    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, ManagedIpBlocklist blocklist, AccessMode access) : PageModel
+    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, ManagedIpBlocklist blocklist, AccessMode access, IbossConnection iboss, InvestigationRunner runner) : PageModel
 {
     [TempData] public string? BlocklistMessage { get; set; }
     public bool CanBlockIp => !access.LocalDemo && Result is { IsDemo: false } && Type.Kind == InvestigationKind.IP;
@@ -22,6 +22,7 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
         }
     }
     [BindProperty] public InvestigationQuery Query { get; set; } = new();
+    [BindProperty] public bool Refresh { get; set; }
     [BindProperty(SupportsGet = true)] public string Kind { get; set; } = "user";
     [BindProperty(SupportsGet = true)] public string? Investigation { get; set; }
     [BindProperty(SupportsGet = true)] public string? Message { get; set; }
@@ -50,6 +51,10 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
     public InvestigationResult? Result { get; private set; }
     public bool IsDemo => investigations.IsDemo;
     public bool GraphConfigured => graph.IsConfigured;
+    public bool IbossConfigured => iboss.Configured && Type.Kind is InvestigationKind.User or InvestigationKind.URL;
+    public bool CanRecategorize => !access.LocalDemo && iboss.Configured && Saved is not null && Result?.IsDemo == false;
+    public string RecategorizationTargetsJson => JsonSerializer.Serialize(Result!.Events.Select(item => new { item.Id, Urls = IbossRecategorization.Targets(item, Type.Kind) })
+        .Where(item => item.Urls.Length > 0).ToDictionary(item => item.Id, item => item.Urls));
     public string GraphAccount
     {
         get
@@ -136,11 +141,29 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
         if (!SelectType()) return NotFound();
         if (Query.Kind != Type.Kind) ModelState.AddModelError("Query.Kind", "The search type changed. Open the investigation from the navigation and try again.");
         if (!ModelState.IsValid) return Page();
+        if (!IsDemo && !access.LocalDemo && Type.Kind is InvestigationKind.User or InvestigationKind.URL)
+        {
+            Saved = runner.Start(User, Query, Refresh);
+            if (Saved is not null) return RedirectToPage("/Index", new { kind = Type.Slug, investigation = Saved.Id });
+        }
         Result = await investigations.SearchAsync(Query, cancellationToken);
-        Saved = cache.Save(User, Query, Result, Query.Kind == InvestigationKind.Email ? string.Join(" / ", Result.SearchSources) + " email investigation" : "Adlumin investigation");
+        Saved = cache.Save(User, Query, Result, string.Join(" / ", Result.SearchSources) + (Query.Kind == InvestigationKind.Email ? " email investigation" : " investigation"));
         if (Saved is not null) return RedirectToPage("/Index", new { kind = Type.Slug, investigation = Saved.Id, message = Message, emailPage = Type.Kind == InvestigationKind.Email ? EmailPage : (int?)null });
         if (!Result.IsDemo) CacheNotice = "Results are available below, but could not be saved for navigation. The investigation may exceed the cache size limit or the cache may be full.";
         return PrepareEmailView() ? Page() : NotFound();
+    }
+
+    public IActionResult OnGetProgress(int revision = -1)
+    {
+        if (!SelectType() || Type.Kind is not (InvestigationKind.User or InvestigationKind.URL)) return NotFound();
+        Saved = cache.Get(User, Investigation, Type.Kind);
+        if (Saved is null) return NotFound();
+        if (Saved.Result.NetworkPolicyVersion != networks.Current.Version) return StatusCode(409);
+        if (Saved.Revision == revision) return new JsonResult(new { revision, loading = Saved.Result.IsLoading });
+        Result = Saved.Result with { EvidenceCaptureId = Saved.Id };
+        return new JsonResult(new { revision = Saved.Revision, loading = Result.IsLoading, result = Result,
+            recategorizationTargets = JsonSerializer.Deserialize<JsonElement>(RecategorizationTargetsJson), urlTargets = JsonSerializer.Deserialize<JsonElement>(UrlTargetsJson),
+            emailTargets = JsonSerializer.Deserialize<JsonElement>(EmailTargetsJson), fileTargets = JsonSerializer.Deserialize<JsonElement>(FileTargetsJson) });
     }
 
     public IActionResult OnPostFile(string? sourceInvestigation, string? eventId, string? selectedFile)

@@ -60,12 +60,13 @@
         for (const [url, count] of report.urls) {
             const entry = document.createElement("p"), text = document.createElement("span"), badge = document.createElement("small");
             text.textContent = url; badge.textContent = count + (count === 1 ? " record" : " records"); entry.append(text, badge); destinations.append(entry);
+            const review = window.BifrostIbossRecategorization?.destination(url); if (review) entry.append(review);
         }
     }
     function bindPivot() {
         const form = document.getElementById("url-investigation-form"), button = document.getElementById("investigate-selected-url");
         if (!form || !button) return null;
-        const targets = JSON.parse(document.getElementById("url-investigation-targets").textContent);
+        let targets = JSON.parse(document.getElementById("url-investigation-targets").textContent);
         const field = document.getElementById("url-investigation-account");
         let target = "", busy = false;
         button.addEventListener("click", () => { if (target && !busy) form.requestSubmit(); });
@@ -74,7 +75,7 @@
             busy = true; button.disabled = true; button.textContent = "Investigating URL…"; form.setAttribute("aria-busy", "true");
         });
         window.addEventListener("pageshow", () => { busy = false; button.disabled = false; button.textContent = "Investigate URL"; form.removeAttribute("aria-busy"); });
-        return { select(event) {
+        return { update(value) { targets = value; }, select(event) {
             target = Object.hasOwn(targets, event.id) ? targets[event.id] : "";
             field.value = target; button.hidden = !target;
             button.title = target ? "Search this URL across users: " + target : "";

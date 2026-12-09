@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="~/css/email-investigation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/file-investigation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/url-investigation.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/iboss.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/evidence-locker.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/timeline-selection.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/blocklist.css" asp-append-version="true" />
@@ -64,6 +65,7 @@
 @if (Access.LocalDemo || User.Identity?.IsAuthenticated == true)
 { <partial name="_EmailAddressDialog" /> }
 <script src="~/js/sign-in-evidence.js" asp-append-version="true" defer></script>
+<script src="~/js/timeline-search.js" asp-append-version="true" defer></script>
 <script src="~/js/view-preferences.js" asp-append-version="true" defer></script>
 <script src="~/js/collapsible-sections.js" asp-append-version="true" defer></script>
 <script src="~/js/dashboard-layout.js" asp-append-version="true" defer></script>
@@ -80,12 +82,17 @@
 <script src="~/js/investigation-navigation.js" asp-append-version="true" defer></script>
 <script src="~/js/event-inspector-modal.js" asp-append-version="true" defer></script>
 <script src="~/js/email-addresses.js" asp-append-version="true" defer></script>
+<script src="~/js/investigation-progress.js" asp-append-version="true" defer></script>
+<script src="~/js/iboss-recategorization.js" asp-append-version="true" defer></script>
 <script src="~/js/site.js" asp-append-version="true" defer></script>
 <script src="~/js/user-remediation-model.js" asp-append-version="true" defer></script>
 <script src="~/js/user-remediation.js" asp-append-version="true" defer></script>
 <script src="~/js/investigation-response-model.js" asp-append-version="true" defer></script>
 <script src="~/js/investigation-response.js" asp-append-version="true" defer></script>
 <script src="~/js/email-summary.js" asp-append-version="true" defer></script>
+<script src="~/js/email-header-analysis.js" asp-append-version="true" defer></script>
+<script src="~/js/email-headers.js" asp-append-version="true" defer></script>
+<script src="~/js/email-trace.js" asp-append-version="true" defer></script>
 <script src="~/js/email-display-name.js" asp-append-version="true" defer></script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>

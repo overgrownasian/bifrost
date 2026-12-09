@@ -10,7 +10,7 @@
     const preview = document.getElementById("email-investigation-value");
     const cancel = document.getElementById("cancel-email-investigation");
     const confirm = document.getElementById("confirm-email-investigation");
-    const targets = JSON.parse(document.getElementById("email-investigation-targets").textContent);
+    let targets = JSON.parse(document.getElementById("email-investigation-targets").textContent);
     const directForm = document.getElementById("email-investigation-direct-form");
     const directEvent = document.getElementById("email-investigation-event");
     let choices = [], submitting = false, direct = false;
@@ -59,5 +59,5 @@
         submitting = false; button.disabled = false; button.textContent = "Investigate email"; button.removeAttribute("aria-busy");
         cancel.disabled = false; chooser.disabled = false; confirm.textContent = "Find emails"; form.removeAttribute("aria-busy"); update();
     });
-    window.BifrostEmailInvestigation = { select };
+    window.BifrostEmailInvestigation = { select, update(value) { targets = value; } };
 })();

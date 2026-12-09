@@ -1,8 +1,8 @@
 (() => {
     "use strict";
     const records = event => event.sourceRecords || [event];
-    const sourceLabel = event => [...new Set(records(event).map(record => record.source === "microsoft_graph" ? "Microsoft Graph" : "Adlumin"))].join(" + ");
-    const recordLabel = record => record.source === "microsoft_graph" ? "Microsoft Graph / Entra sign-in" :
+    const sourceLabel = event => [...new Set(records(event).map(record => record.source === "microsoft_graph" ? "Microsoft Graph" : record.source === "iboss_api" ? "iboss API" : "Adlumin"))].join(" + ");
+    const recordLabel = record => record.source === "iboss_api" ? "iboss API / URL log" : record.source === "microsoft_graph" ? "Microsoft Graph / Entra sign-in" :
         "Adlumin / " + (record.signInId ? "Entra sign-in / " : record.signInAuditId ? "Entra sign-in audit / " : "") + record.source.replaceAll("_", " ");
     const unique = values => [...new Map(values.map(value => [value.toLowerCase(), value])).values()];
     function merge(events) {
@@ -11,7 +11,9 @@
             // Exact native attempt IDs and accounts only; session/correlation IDs and timing cannot join attempts.
             const id = event.signInId || event.signInAuditId;
             const normalizedId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || "") ? id.toLowerCase() : id;
-            const key = id && event.account?.trim() ? JSON.stringify([normalizedId, event.account.trim().toLowerCase()]) : "record:" + event.id;
+            const key = event.webRequestId && event.provider === "iboss" && event.account?.trim()
+                ? JSON.stringify(["iboss", event.webRequestId, event.account.trim().toLowerCase()])
+                : id && event.account?.trim() ? JSON.stringify([normalizedId, event.account.trim().toLowerCase()]) : "record:" + event.id;
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(event);
         }
@@ -66,6 +68,7 @@
                 (state.kind !== "snapshots" || event.isSnapshot) && matchesSource(event, state.source) &&
                 (!state.outsideNetworks || event.outsideSourceIps?.length > 0) &&
                 (!state.behaviorIds || state.behaviorIds.has(event.id)) &&
+                (!state.searchMatch || state.searchMatch(event)) &&
                 (!state.entity || entityValues(event, state.entity.type).some(value => value.toLowerCase() === state.entity.value.toLowerCase())) &&
                 (state.bucket === null || !event.isSnapshot && bucket === state.bucket);
         });

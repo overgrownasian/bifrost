@@ -14,7 +14,7 @@ public sealed class ResourceHttp(IHttpClientFactory clients, GraphConnection gra
 {
     public static string Esc(string value) => Uri.EscapeDataString(value);
     public static JsonElement[] Items(JsonElement json,string name) => EventNormalizer.Field(json,name) is {ValueKind:JsonValueKind.Array} array ? array.EnumerateArray().ToArray() : [];
-    public async Task<JsonElement> Send(string url,HttpMethod method,string? token,object? body,CancellationToken ct,string? etag=null,bool sentinel=false)
+    public async Task<JsonElement> Send(string url,HttpMethod method,string? token,object? body,CancellationToken ct,string? etag=null,bool sentinel=false,string? prefer=null)
     {
         var uri=new Uri(url);
         var trusted=new[]{"graph.microsoft.com","login.microsoftonline.com","oauth2.googleapis.com","www.googleapis.com","admin.googleapis.com","gmail.googleapis.com","api.security.microsoft.com"}.Contains(uri.Host);
@@ -24,6 +24,7 @@ public sealed class ResourceHttp(IHttpClientFactory clients, GraphConnection gra
         using var request=new HttpRequestMessage(method,uri);
         if(token is not null)request.Headers.Authorization=new AuthenticationHeaderValue(sentinel?"ApiToken":"Bearer",token);
         if(uri.Host=="graph.microsoft.com")request.Headers.Add("Prefer","IdType=\"ImmutableId\"");
+        if(prefer is not null)request.Headers.Add("Prefer",prefer);
         if(etag is not null)request.Headers.TryAddWithoutValidation("If-Match",etag);
         if(body is HttpContent content)request.Content=content;else if(body is not null)request.Content=JsonContent.Create(body);
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
@@ -65,7 +66,7 @@ public sealed class ResourceHttp(IHttpClientFactory clients, GraphConnection gra
         }
         catch(JsonException){return null;}
     }
-    public Task<JsonElement> Get(string url,string token,CancellationToken ct)=>Send(url,HttpMethod.Get,token,null,ct);
+    public Task<JsonElement> Get(string url,string token,CancellationToken ct,string? prefer=null)=>Send(url,HttpMethod.Get,token,null,ct,prefer:prefer);
     public async Task<string> MicrosoftToken(CancellationToken ct,bool defender=false)
     {
         if(!graph.IsConfigured)throw new RemediationException("Configure the Microsoft Graph application connection in Settings.");

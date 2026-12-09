@@ -2,7 +2,7 @@
     "use strict";
     const button = document.getElementById("investigate-selected-file");
     const form = document.getElementById("file-investigation-form");
-    const targets = JSON.parse(document.getElementById("file-investigation-targets")?.textContent || "{}");
+    let targets = JSON.parse(document.getElementById("file-investigation-targets")?.textContent || "{}");
     function documentLinks(event) {
         const panel = document.getElementById("detail-document-links"), list = document.getElementById("document-link-list");
         if (!panel || !list) return;
@@ -24,12 +24,12 @@
         }
         panel.hidden = !list.children.length;
     }
-    window.BifrostFileInvestigation = { select: documentLinks };
+    window.BifrostFileInvestigation = { select: documentLinks, update(value) { targets = value; } };
     if (button && form) {
         const eventField = document.getElementById("file-investigation-event"), key = document.getElementById("file-investigation-key");
         const dialog = document.getElementById("file-investigation-dialog"), choice = document.getElementById("file-investigation-choice");
         let choices = [], busy = false;
-        window.BifrostFileInvestigation = { select(event) {
+        window.BifrostFileInvestigation = { update(value) { targets = value; }, select(event) {
             documentLinks(event);
             choices = Object.hasOwn(targets, event.id) ? targets[event.id] : [];
             eventField.value = choices.length ? event.id : ""; key.value = choices.length === 1 ? choices[0].key : "";

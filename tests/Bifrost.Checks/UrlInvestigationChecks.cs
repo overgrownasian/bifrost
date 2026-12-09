@@ -34,6 +34,30 @@ internal static class UrlInvestigationChecks
         check(!Match(Event(new { requestMethod = "GET", request = "javascript:alert(1)" }), "alert"), "non-web schemes do not qualify as URL destinations");
         var decoded = Event(new { requestMethod = "GET", request = "https://example.net/path?q=hello world" });
         check(Match(decoded, "q=hello world"), "reported URLs with decoded query spaces remain searchable");
+        foreach (var (url, query) in new[] {
+            ("https://www.google.com/search?q=school+calendar&client=chrome", "school calendar"),
+            ("https://google.co.uk/search?q=caf%C3%A9%20%26%20tea", "café & tea"),
+            ("www.google.com.au/search?q=C%2B%2B+tutorial", "C++ tutorial"),
+            ("https://www.google.com/webhp?q=%22exact+phrase%22", "\"exact phrase\""),
+            ("https://google.com/?q=%2526", "%26"),
+            ("https://www.google.com/search?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E", "<script>alert(1)</script>")
+        }) {
+            var searchRaw = JsonSerializer.SerializeToElement(new { requestMethod = "GET", request = url });
+            var search = EventNormalizer.Normalize(searchRaw, "endpoint_data", new());
+            check(search.Facts.Any(f => f.Label == "Google search query" && f.Value == query) && search.Summary.StartsWith("Google search: “" + query + "”.") && search.Raw.GetRawText() == searchRaw.GetRawText(),
+                "Google search enrichment decodes the q value once and preserves the original URL record");
+            check(UrlEvidence.EnrichSearch(search).Summary == search.Summary, "search enrichment is idempotent");
+        }
+        foreach (var url in new[] { "https://www.google.com", "https://www.google.com/search?oq=previous", "https://www.google.com/search?q=",
+            "https://www.google.com/search?q=one&q=two", "https://www.google.com/search?q=one%0Atwo", "https://www.google.com/url?q=https://example.org",
+            "https://www.google.com/maps?q=school", "https://mail.google.com/search?q=mail", "https://www.google.com.evil.test/search?q=spoof",
+            "https://google.example/search?q=spoof", "https://www.google.com@evil.test/search?q=spoof", "https://evil.test/search?q=google.com", "javascript:search?q=term" })
+            check(!Event(new { requestMethod = "GET", request = url }).Facts.Any(f => f.Label == "Google search query"),
+                "non-search URLs, ambiguous queries, missing terms and Google lookalike hosts cannot invent search evidence");
+        check(!Event(new { summary = "https://www.google.com/search?q=mentioned", fileName = "google.com/search?q=file" }).Facts.Any(f => f.Label == "Google search query"),
+            "Google URLs in unrelated narrative or filenames do not become browsing evidence");
+        var clickedSearch = Event(new { Operation = "TIUrlClickData", UserId = "alex@example.org", URL = "https://www.google.com/search?q=clicked+query" });
+        check(clickedSearch.Facts.Any(f => f.Label == "Google search query" && f.Value == "clicked query"), "recorded Google search link clicks share the same query enrichment");
         var escaped = web with { Facts = [new("URL", @"https://example.net/path?q\=hello"), new("HTTP method", "GET")] };
         check(Match(escaped, "q=hello"), "iboss CEF delimiter escaping does not prevent URL query-text matches");
         check(UrlEvidence.Enrich(web with { Account = "*205.127.85.27" }, "hatgp").Account is null &&

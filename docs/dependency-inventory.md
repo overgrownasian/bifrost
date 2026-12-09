@@ -241,6 +241,7 @@ as Bifrost runtime components.
 | External dependency | Purpose | What to monitor |
 | --- | --- | --- |
 | Adlumin REST API | Primary investigation telemetry | API changes, availability, tenant/key access and ingestion quality |
+| iboss cloud/reporting APIs | Optional direct User and URL Investigation web logs and explicit legacy recategorization requests | API contract, token expiry, reporter permissions, legacy categorization access and subscription key, discovered account/node scope; [setup](iboss.md). C# HTTP/JSON; no installed iboss SDK or new runtime package. |
 | Entra / Microsoft identity platform | Investigator sign-in and Graph tokens | App permissions, consent, credentials, tenant policies, provider advisories |
 | Microsoft Graph v1.0 and Defender hunting | Sign-ins, email/Safe Links context and file metadata/permissions | API/schema changes, licensing and least-privilege access |
 | Google OpenID Connect and OAuth | Optional investigator sign-in and delegated API tokens | OAuth configuration, service-account credentials and delegation |

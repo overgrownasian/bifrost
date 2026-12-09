@@ -9,8 +9,21 @@
 { <a class="text-button" asp-page="/Index" asp-route-kind="email" asp-route-investigation="@saved.Id" asp-route-emailPage="@Model.EmailPage">Back to emails</a> }
 else
 { <button type="submit" form="investigation-search" class="text-button">Back to emails</button> }
-<h2 id="selected-email-title">@email.Subject</h2>
+<div class="email-selected-heading"><h2 id="selected-email-title">@email.Subject</h2>
+@if (Model.Saved is not null && !Model.Result!.IsDemo)
+{ <div class="email-message-tools"><button type="button" class="text-button" id="open-email-content" aria-haspopup="dialog" aria-controls="email-headers-dialog">View email</button><button type="button" class="text-button" id="open-email-headers" aria-haspopup="dialog" aria-controls="email-headers-dialog">View headers</button></div> }
+</div>
 <div id="email-summary-content"><partial name="_EmailSummary" model="Model.MessageSummary!" /></div>
+@if (Model.Saved is not null && !Model.Result!.IsDemo)
+{
+<section class="email-trace" aria-labelledby="email-trace-title" data-no-email-links>
+<div class="email-connections-heading"><h3 id="email-trace-title">Exchange Online message trace</h3>
+<form method="post" asp-page="/EmailTrace" id="email-trace-form"><input type="hidden" name="Investigation" value="@Model.Saved.Id" /><input type="hidden" name="Message" value="@email.Key" /><button type="submit" class="secondary-button">Load message trace</button></form></div>
+<p class="email-role-note">Exact message within this investigation's time range. Select a recipient for processing steps and delivery diagnostics.</p>
+<p id="email-trace-status" class="email-scope" role="status"></p>
+<div id="email-trace-results"></div>
+</section>
+}
 @if (Model.CanLoadEmailSummary)
 {
 <form method="post" asp-page="/EmailSummary" id="email-summary-form" data-autoload="@(Model.MessageSummary?.LoadedAt is null ? "true" : "false")">
@@ -28,6 +41,44 @@ else
 </dl></details>
 @if (!email.HasMessageId) { <p class="warning-text">No message ID was reported. This record is shown separately; matching subjects do not establish the same message.</p> }
 </section>
+@if (Model.Saved is not null && !Model.Result!.IsDemo)
+{
+<dialog id="email-headers-dialog" class="email-headers-dialog" aria-labelledby="email-headers-title" data-no-collapse data-no-email-links>
+<header class="section-heading"><h2 id="email-headers-title">Email headers</h2><button type="button" class="secondary-button" id="close-email-headers" autofocus>Close</button></header>
+<div class="email-headers-body">
+<p class="email-headers-subject">@email.Subject</p>
+<form method="post" asp-page="/EmailHeaders" id="email-headers-form">
+<input type="hidden" name="Investigation" value="@Model.Saved.Id" /><input type="hidden" name="Message" value="@email.Key" />
+<div id="email-headers-lookup" class="email-headers-lookup" hidden>
+<label>Recipient mailbox<select name="Mailbox" id="email-headers-mailbox"></select></label>
+<label>Provider<select name="Provider" id="email-headers-provider"></select></label>
+<button type="submit" class="secondary-button" id="load-email-headers">Load headers</button>
+</div>
+</form>
+<p id="email-headers-status" class="email-scope" role="status" aria-live="polite"></p>
+<div id="email-headers-copy-selector" hidden><label for="email-headers-copy">Mailbox copy</label><select id="email-headers-copy"></select></div>
+<p id="email-headers-source" class="email-headers-source"></p>
+<div id="email-headers-tabs" class="email-preview-tabs" role="tablist" aria-label="Header view">
+<button type="button" role="tab" id="email-headers-raw-tab" aria-controls="email-headers-raw-panel" aria-selected="true">Raw Headers</button>
+<button type="button" role="tab" id="email-headers-parsed-tab" aria-controls="email-headers-parsed-panel" aria-selected="false" tabindex="-1">Parsed Headers</button>
+</div>
+<div id="email-headers-raw-panel" class="email-preview-panel" role="tabpanel" aria-labelledby="email-headers-raw-tab">
+<label for="email-headers-text" class="sr-only">Raw message headers</label>
+<textarea id="email-headers-text" readonly spellcheck="false" wrap="off" placeholder="Headers will appear here."></textarea>
+</div>
+<div id="email-headers-parsed-panel" class="email-preview-panel" role="tabpanel" aria-labelledby="email-headers-parsed-tab" tabindex="0" hidden>
+<div id="email-headers-parsed" class="email-headers-parsed"></div>
+<p id="email-headers-html-empty" class="email-scope" hidden>No HTML body was returned for this copy. Use Text email.</p>
+<iframe id="email-headers-html" title="Email HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer" data-preview-url="@Url.Page("/EmailPreview")" hidden></iframe>
+</div>
+<p id="email-headers-note" class="email-role-note"></p>
+</div>
+<footer class="email-headers-footer">
+<div class="email-headers-actions"><button type="button" class="secondary-button" id="copy-email-headers" disabled>Copy headers</button></div>
+<p id="email-headers-copy-status" class="email-role-note" role="status" aria-live="polite"></p>
+</footer>
+</dialog>
+}
 <dialog id="email-display-name-dialog" class="ip-investigation-dialog" aria-labelledby="email-display-name-title" aria-describedby="email-display-name-description" data-no-collapse>
 <h2 id="email-display-name-title">Investigate this display name?</h2>
 <p id="email-display-name-value" class="ip-investigation-address"></p>

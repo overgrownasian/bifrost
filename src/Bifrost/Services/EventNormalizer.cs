@@ -32,6 +32,7 @@ public static class EventNormalizer
         if (item.Provider is null) item = DnsNormalizer.Apply(item, record);
         if (item.Provider is null) item = IbossNormalizer.Apply(item, record);
         if (item.Provider is null) item = FirewallNormalizer.Apply(item, record);
+        item = UrlEvidence.EnrichSearch(item);
         // Collectors can put an address in a host field; keep it as IP evidence, not a device identity.
         var hostAddresses = item.Devices.Where(value => value.Contains('.') || value.Contains(':'))
             .Select(value => (Value: value, Addresses: SourceAddress(value.Trim()))).Where(pair => pair.Addresses.Length > 0).ToArray();

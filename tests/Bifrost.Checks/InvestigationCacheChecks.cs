@@ -37,6 +37,20 @@ internal static class InvestigationCacheChecks
         var second = cache.Save(user, query, result)!;
         check(second.Id != saved.Id && cache.Latest(user, InvestigationKind.User)!.Id == second.Id && cache.Get(user, saved.Id, InvestigationKind.User) is not null &&
             cache.Latest(user, InvestigationKind.IP) is null, "fresh searches get new IDs while Back can still restore an earlier investigation");
+        var recentQuery = new InvestigationQuery { Account = "alex@example.com", Hours = 24 };
+        var recent = cache.Save(user, recentQuery, result with { IsLoading = true, SourceStatus = [new("Adlumin", "Loading")] })!;
+        cache.RememberSearch(user, recent, "config-a");
+        check(cache.Recent(user, recentQuery, "config-a")?.Id == recent.Id && cache.Recent(User("other"), recentQuery, "config-a") is null &&
+            cache.Recent(user, recentQuery, "config-b") is null && cache.Recent(user, new() { Account = recentQuery.Account, Hours = 6 }, "config-a") is null,
+            "recent search reuse is isolated by owner, exact query, lookback and configuration");
+        var update = cache.Update(user, recent.Id, result with { Events = restored.Result.Events, IsLoading = false });
+        check(update?.Revision == 1 && cache.GetForEvidence(user, recent.Id)?.Result.Events.Count == 1 &&
+            update.ExpiresAt == recent.ExpiresAt && cache.Update(User("other"), recent.Id, result) is null,
+            "progress updates preserve ownership, original evidence, revision and fixed retention");
+        clock.Now += TimeSpan.FromMinutes(5);
+        check(cache.Recent(user, recentQuery, "config-a") is null && cache.GetForEvidence(user, recent.Id) is not null,
+            "automatic reuse ends at five minutes while navigation remains available");
+        clock.Now -= TimeSpan.FromMinutes(5);
         clock.Now += TimeSpan.FromMinutes(29);
         check(cache.Get(user, saved.Id, InvestigationKind.User) is not null, "navigation results remain available within the retention window");
         clock.Now += TimeSpan.FromMinutes(1);

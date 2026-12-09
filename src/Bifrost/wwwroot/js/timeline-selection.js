@@ -34,6 +34,11 @@
         clear.addEventListener("click", () => { selected.clear(); sync(); });
         toolbar.hidden = false;
         return {
+            update(events) {
+                const byOriginal = new Map(events.flatMap(event => [[event.id, event], ...(event.sourceRecords || []).map(record => [record.id, event])]));
+                const refreshed = [...selected.values()].map(event => byOriginal.get(event.id) || (event.sourceRecords || []).map(record => byOriginal.get(record.id)).find(Boolean)).filter(Boolean);
+                selected.clear(); for (const event of refreshed) selected.set(event.id, event);
+            },
             page(events) { pageEvents = events; sync(); },
             wrap(row, event) {
                 const wrapper = document.createElement("div"), label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span");

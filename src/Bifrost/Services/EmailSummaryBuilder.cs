@@ -18,10 +18,14 @@ public static class EmailSummaryBuilder
             ["SPF"] = [], ["DKIM"] = [], ["DMARC"] = [] };
         var observations = new List<EmailClickSummary>();
         var links = new List<EmailLinkSummary>();
+        var headers = new List<EmailMailboxCopy>();
+        var flow = new List<EmailFlowEvent>();
         void Read(JsonElement row, string source, DateTimeOffset? time, bool graphClick = false)
         {
             var operation = EventNormalizer.First(row, ["Operation", "action"]);
             if (string.Equals(operation, "MailItemsAccessed", StringComparison.OrdinalIgnoreCase)) return;
+            if (headers.Count < 5 && EmailHeadersService.FromEvidence(row) is { } rawHeaders && !headers.Any(copy => copy.Text == rawHeaders))
+                headers.Add(new(source + (time is { } recorded ? " · " + recorded.ToString("u") : "") + " · recorded headers", rawHeaders));
             var isClick = graphClick || string.Equals(operation, "TIUrlClickData", StringComparison.OrdinalIgnoreCase);
             if (isClick)
             {
@@ -52,6 +56,13 @@ public static class EmailSummaryBuilder
             }
             ReadAuthentication(EventNormalizer.Field(row, "AuthDetails"), auth);
             ReadAuthentication(EventNormalizer.Field(row, "AuthenticationDetails"), auth);
+            var location = EventNormalizer.First(row, ["DeliveryLocation", "OriginalDeliveryLocation", "DeliveryMessageInfo.DeliveryLocation"]);
+            if (delivery is not null || location is not null || operation is "Send" or "SendAs" or "SendOnBehalf") {
+                var observed = time;
+                if (DateTimeOffset.TryParse(EventNormalizer.First(row,["Timestamp","CreationTime"]),CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var recorded)) observed = recorded;
+                flow.Add(new(observed,source,delivery ?? operation ?? "Delivery location reported",message.Recipients,location,
+                    EventNormalizer.First(row,["Reason","DeliveryReason","ThreatTypes","DetectionMethods","PolicyName"])));
+            }
         }
         foreach (var item in events)
         {
@@ -74,6 +85,8 @@ public static class EmailSummaryBuilder
             warnings?.Distinct().ToArray() ?? [], loadedAt) {
                 Senders = senders.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                 SenderDisplayNames = senderNames.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Headers = headers.ToArray(),
+                Flow = flow.DistinctBy(item => (item.Timestamp,item.Source,item.Action,string.Join(";",item.Recipients),item.Location,item.Detail)).OrderBy(item => item.Timestamp).ToArray(),
                 Links = links.Distinct().OrderBy(link => link.Url, StringComparer.Ordinal).ThenBy(link => link.Source).ToArray() };
     }
 

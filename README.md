@@ -230,6 +230,12 @@ titles. Counts are request records, not unique sites or confirmed page visits;
 iboss administrative audit records are excluded. The filter combines with the
 existing network, source and record-type filters.
 
+Optional **direct iboss API logs** join User and URL Investigations alongside
+Adlumin. Configure the encrypted API token under **Settings → Data connections →
+iboss**, restart and test the connection. See [iboss setup and lookup limits](docs/iboss.md).
+Direct records retain iboss API provenance and original JSON; complete native
+request identities merge duplicate Adlumin/API records while preserving both originals.
+
 Choose **Custom range…** under **Time range** to use calendar/date-time pickers
 for an exact start and end. This works across all five investigation types,
 Recent sign-ins and All Safe Links clicks. Pickers use the browser's local time
@@ -1442,3 +1448,5 @@ References: [Google OpenID Connect](https://developers.google.com/identity/openi
 User Investigation includes optional password reset, account enable/disable (including Google suspension/re-enablement) and cloud session revocation. See [user remediation setup](docs/user-remediation.md) for the separate Remediator role, Graph permissions, Google delegation, gMSA setup and audit behavior. The feature defaults to disabled; AD support defaults to enabled when remediation is configured.
 
 File, Email, Device, IP and URL investigations use the same review/confirm/results approach in a movable Response & Remediation panel. File sharing and eligible Google ownership changes, mailbox moves, SentinelOne/Defender isolation, and managed IP/URL EDL changes have separate verified targets and audit results. Configure remote providers under Settings → Response & remediation; new remote write switches default to off. See the [implementation plan](docs/investigation-response-plan.md) and [provider permissions, setup and limits](docs/investigation-response.md).
+
+Email Investigation also supports exact domain searches, raw header viewing, a safe text preview and on-demand Exchange Online message tracing. See [email investigation setup and permissions](docs/email-investigation.md).

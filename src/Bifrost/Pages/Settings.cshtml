@@ -49,7 +49,7 @@ else if(field.Kind is "bool" or "select") {
 </select>
 }
 else if(field.List) { <textarea id="@(field.Id+"-input")" name="Values[@field.Key]" rows="3" maxlength="32768" spellcheck="false" aria-describedby="@(field.Id+"-help")">@Model.DisplayValues[field.Key]</textarea> }
-else { <input id="@(field.Id+"-input")" name="Values[@field.Key]" value="@Model.DisplayValues[field.Key]" type="@(field.Kind=="pages"?"number":field.Kind=="email"?"email":"text")" maxlength="4096" min="@(field.Kind=="pages"?"1":null)" max="@(field.Kind=="pages"?"20":null)" spellcheck="false" aria-describedby="@(field.Id+"-help")" /> }
+else { <input id="@(field.Id+"-input")" name="Values[@field.Key]" value="@Model.DisplayValues[field.Key]" type="@(field.Kind is "pages" or "iboss-pages"?"number":field.Kind=="email"?"email":"text")" maxlength="4096" min="@(field.Kind is "pages" or "iboss-pages"?"1":null)" max="@(field.Kind=="pages"?"20":field.Kind=="iboss-pages"?"200":null)" spellcheck="false" aria-describedby="@(field.Id+"-help")" /> }
 <small id="@(field.Id+"-help")">@field.Help @if(field.List){<span>One entry per line or comma-separated.</span>}</small>
 </div>
 }
@@ -59,6 +59,9 @@ else { <input id="@(field.Id+"-input")" name="Values[@field.Key]" value="@Model.
 <div class="settings-save-bar"><button type="submit" class="primary-button">Save @Model.CurrentSection.Title.ToLowerInvariant()</button><span>Encrypted storage · changes audited</span></div>
 <noscript><p>Enable JavaScript to replace credentials. Other settings can be edited without it.</p></noscript>
 </form>
+}
+@if(Model.Section=="connections") {
+<section class="settings-card"><h3>Test iboss connection</h3><p>Checks the active API token, account discovery and read access to URL logs. Save and restart Bifrost first if you changed these settings.</p><form method="post" asp-page-handler="TestIboss"><button class="secondary-button" type="submit">Test iboss connection</button></form></section>
 }
 @if(Model.Section=="networks") { <partial name="_SettingsNetworks" model="Model" /> }
 @if(Model.Section=="intelligence") { <partial name="_SettingsFeeds" model="Model" /> }
@@ -75,6 +78,7 @@ else if(Model.Section=="response") {
 }
 else {
 <p>Adlumin needs its tenant-specific API key and tenant ID. Graph is optional and independent of investigator sign-in. AuditLog.Read.All application permission supplies sign-ins; Policy.Read.ConditionalAccess adds applied policy details. Microsoft requires the appropriate Entra licensing.</p>
+<p>iboss uses the API Token with Bearer authentication and reporting access. The API Username is not used by this connection. Its reporting node is discovered automatically; set a numeric account ID when your token exposes multiple accounts. Direct web logs join User and URL Investigations. URL searches match contained text.</p>
 <p>Defender click history uses ThreatHunting.Read.All and requires Defender advanced hunting and Safe Links tracking. File metadata and current Microsoft permissions use Sites.Read.All. Grant application permissions with admin consent.</p>
 <p>Google Drive uses drive.metadata.readonly with an appropriate service account and delegated Workspace identity. Group membership and conditional access policies are not expanded. User behavior still summarizes the evidence collected by Adlumin.</p>
 }

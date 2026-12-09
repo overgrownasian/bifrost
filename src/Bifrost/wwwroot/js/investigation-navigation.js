@@ -13,6 +13,7 @@
         return {
             kind: ["all", "activity", "detections", "snapshots"].includes(state.kind) ? state.kind : "all",
             source: text(state.source), outsideNetworks: state.outsideNetworks === true,
+            searchQuery: text(state.searchQuery, 2048),
             entity: state.entity && ["ips", "devices", "users"].includes(state.entity.type) && text(state.entity.value) ? { type: state.entity.type, value: state.entity.value } : null,
             bucket: Number.isInteger(state.bucket) && state.bucket >= 0 && state.bucket < 12 ? state.bucket : null,
             page: Number.isInteger(state.page) && state.page >= 0 ? state.page : 0,

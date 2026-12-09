@@ -186,4 +186,25 @@ check("custom network names retain the outside-network meaning and matching rang
     assert.match(value, /External DNS \[8\.8\.8\.0\/24\]/);
     assert.match(value, /outside expected networks/);
 });
+check("iboss API and CEF retain both originals when the complete native request identity matches", () => {
+    const fields = { provider: "iboss", signInId: null, webRequestId: '["gateway", "123", "2026-12-01T10:00:00Z"]' };
+    const cef = event("cef", "endpoint_data", fields), api = event("api", "iboss_api", fields);
+    const before = JSON.stringify([cef, api]);
+    const [row] = merge([cef, api]);
+    assert.equal(merge([cef, api]).length, 1);
+    assert.deepEqual(Array.from(row.sourceRecords), [cef, api]);
+    assert.equal(sourceLabel(row), "Adlumin + iboss API");
+    assert.equal(recordLabel(api), "iboss API / URL log");
+    assert(matchesSource(row, "iboss_api")); assert(matchesSource(row, "provider:iboss"));
+    assert.equal(JSON.stringify([cef, api]), before);
+    assert.equal(merge([row, api])[0].sourceRecords.length, 2);
+});
+check("iboss does not merge on URL or proximity alone or conflate different users", () => {
+    const fields = { provider: "iboss", signInId: null, webRequestId: "native-request" };
+    const cef = event("cef", "endpoint_data", fields);
+    for (const changed of [{ webRequestId: null }, { webRequestId: "another" }, { account: "other@example.org" }, { account: null }]) {
+        const api = event("api", "iboss_api", { ...fields, ...changed });
+        assert.equal(merge([cef, api]).length, 2);
+    }
+});
 console.log(`${checks} total sign-in evidence checks passed.`);

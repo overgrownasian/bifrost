@@ -7,6 +7,7 @@
 <div class="inspector-head"><span id="detail-severity" class="severity"></span><span id="detail-source"></span><h3 id="detail-title" tabindex="-1"></h3><p id="detail-reputation-summary" class="reputation-summary"></p><p id="detail-summary"></p></div>
 <div class="inspector-actions">
 <button type="button" class="secondary-button locker-save-action" id="save-selected-evidence" disabled>Save to case</button>
+<button type="button" class="secondary-button" id="recategorize-selected-url" aria-haspopup="dialog" aria-controls="iboss-recategorization-dialog" hidden>Request iboss recategorization</button>
 @if (Equals(ViewData["InvestigationKind"], Bifrost.Models.InvestigationKind.User))
 { <button type="button" class="secondary-button" id="investigate-selected-email" aria-haspopup="dialog" aria-controls="email-investigation-dialog" hidden>Investigate email</button>
 <button type="button" class="secondary-button" id="investigate-selected-file" hidden>Investigate file</button>

@@ -113,6 +113,7 @@ internal static class CheckRunner
         GoogleWorkspaceChecks.Run(Check);
         FirewallChecks.Run(Check);
         await IbossChecks.Run(Check);
+        await IbossApiChecks.Run(Check);
         await UrlInvestigationChecks.Run(Check);
         SilverfortChecks.Run(Check);
         CommonLogChecks.Run(Check);
@@ -129,6 +130,8 @@ internal static class CheckRunner
         await PhishingChecks.Run(Check);
         await ViewPreferenceChecks.Run(Check);
         await EmailSummaryChecks.Run(Check);
+        await EmailHeaderChecks.Run(Check);
+        await EmailDiagnosticChecks.Run(Check);
         await AuthenticationNetworkChecks.Run(Check);
         await NamedNetworkChecks.Run(Check);
         await OrganizationChecks.Run(Check);
@@ -145,6 +148,7 @@ internal static class CheckRunner
         await SettingsChecks.Run(Check);
         await ServerRestartChecks.Run(Check);
         InvestigationCacheChecks.Run(Check);
+        InvestigationProgressChecks.Run(Check);
         await AdditionalFeedChecks.Run(Check);
         await NetworkFeedChecks.Run(Check);
         await PrivateRelayChecks.Run(Check);
@@ -529,6 +533,8 @@ internal static class CheckRunner
         var savedResponse = await SavedGet("/investigate/user?investigation=" + savedInvestigation.Id);
         await EmailMessageChecks.Routes(resultCache, signedIn, configuredNetworks.Current.Version, SavedGet, Check);
         var savedHtml = await savedResponse.Content.ReadAsStringAsync();
+        await InvestigationProgressChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, savedInvestigation, Check);
         await IpFeedControlChecks.Routes(web, factory.Services, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         await SettingsChecks.Routes(web, factory.Services, signedIn, () => CookieValue() + "; " + csrfCookie, Check);
@@ -544,6 +550,10 @@ internal static class CheckRunner
         await FileInvestigationChecks.Routes(web, resultCache, signedIn, configuredNetworks.Current.Version, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         await EmailSummaryChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        await EmailHeaderChecks.Routes(web, resultCache, signedIn, configuredNetworks.Current.Version, CookieValue() + "; " + csrfCookie,
+            System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
+        await EmailDiagnosticChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);
         await PhishingChecks.Routes(web, resultCache, signedIn, CookieValue() + "; " + csrfCookie,
             System.Text.RegularExpressions.Regex.Match(savedHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value, Check);

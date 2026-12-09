@@ -53,7 +53,7 @@
         const panel = document.getElementById("user-sign-in-logs");
         if (!panel) return;
         const $ = id => document.getElementById("user-sign-in-" + id);
-        const report = prepare(investigation.events, investigation.account);
+        let report = prepare(investigation.events, investigation.account);
         const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const formatter = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: zone });
         const node = (tag, text) => { const element = document.createElement(tag); if (text !== undefined) element.textContent = text; return element; };
@@ -132,6 +132,11 @@
         $("next").addEventListener("click", () => { page++; render(); });
         panel.addEventListener("toggle", () => { if (panel.open) render(); });
         if (panel.open) render();
+        return { update(value) {
+            investigation = value; report = prepare(value.events, value.account);
+            $("count").textContent = report.rows.length.toLocaleString();
+            if (panel.open) render();
+        } };
     }
     window.BifrostUserSignInLogs = { prepare, sortRows, bind };
 })();

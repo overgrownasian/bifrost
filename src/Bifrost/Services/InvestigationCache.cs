@@ -11,6 +11,7 @@ public sealed record SavedInvestigation(string Id, InvestigationQuery Query, Inv
     DateTimeOffset LoadedAt, DateTimeOffset ExpiresAt)
 {
     public string Origin { get; init; } = "Adlumin investigation";
+    public int Revision { get; init; }
 }
 
 public sealed class InvestigationCache(TimeProvider clock) : IDisposable
@@ -57,6 +58,32 @@ public sealed class InvestigationCache(TimeProvider clock) : IDisposable
 
     public SavedInvestigation? Latest(ClaimsPrincipal user, InvestigationKind kind) => Owner(user) is { } owner &&
         cache.TryGetValue<string>(owner + "/latest/" + kind, out var id) ? Get(user, id, kind) : null;
+    public void RememberLatest(ClaimsPrincipal user, SavedInvestigation saved) => cache.Set(Owner(user) + "/latest/" + saved.Query.Kind,
+        saved.Id, new MemoryCacheEntryOptions { Size = 256, AbsoluteExpiration = saved.ExpiresAt });
+
+    // Reuse only searches explicitly registered by the search runner, never a pivot's subset of evidence.
+    private static string QueryKey(InvestigationQuery query, string configuration) => Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { query.Kind, Account = query.Account.Trim(), query.EmailField, query.Hours,
+            Start = query.Hours == 0 ? query.Start?.ToUniversalTime() : null, End = query.Hours == 0 ? query.End?.ToUniversalTime() : null, configuration })));
+    public SavedInvestigation? Recent(ClaimsPrincipal user, InvestigationQuery query, string configuration)
+    {
+        if (Owner(user) is not { } owner || !cache.TryGetValue<string>(owner + "/query/" + QueryKey(query, configuration), out var id)) return null;
+        var saved = Get(user, id, query.Kind);
+        return saved is not null && clock.GetUtcNow() - saved.LoadedAt < TimeSpan.FromMinutes(5) ? saved : null;
+    }
+    public void RememberSearch(ClaimsPrincipal user, SavedInvestigation saved, string configuration) => cache.Set(
+        Owner(user) + "/query/" + QueryKey(saved.Query, configuration), saved.Id,
+        new MemoryCacheEntryOptions { Size = 512, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) });
+    public SavedInvestigation? Update(ClaimsPrincipal user, string id, InvestigationResult result)
+    {
+        if (GetForEvidence(user, id) is not { } saved) return null;
+        saved = saved with { Result = result, Revision = saved.Revision + 1 };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(saved);
+        if (bytes.Length > MaxEntryBytes) return null;
+        var key = Owner(user) + "/" + id;
+        cache.Set(key, bytes, new MemoryCacheEntryOptions { Size = bytes.Length + 256L, AbsoluteExpiration = saved.ExpiresAt });
+        return cache.TryGetValue<byte[]>(key, out _) ? saved : null;
+    }
 
     public EmailSummary? GetEmailSummary(ClaimsPrincipal user, string id, string message)
         => Get(user, id, InvestigationKind.Email) is not null &&
@@ -73,6 +100,15 @@ public sealed class InvestigationCache(TimeProvider clock) : IDisposable
     }
 
     public void Dispose() => cache.Dispose();
+
+    public EmailTraceResult? GetEmailTrace(ClaimsPrincipal user, string id, string message) => Get(user,id,InvestigationKind.Email) is not null &&
+        cache.TryGetValue<byte[]>(Owner(user)+"/"+id+"/trace/"+message,out var bytes) ? JsonSerializer.Deserialize<EmailTraceResult>(bytes!) : null;
+    public void SaveEmailTrace(ClaimsPrincipal user,string id,string message,EmailTraceResult trace)
+    {
+        if(Get(user,id,InvestigationKind.Email) is not {} saved)return;
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(trace);if(bytes.Length>2*1024*1024)return;
+        cache.Set(Owner(user)+"/"+id+"/trace/"+message,bytes,new MemoryCacheEntryOptions{Size=bytes.Length+256L,AbsoluteExpiration=saved.ExpiresAt});
+    }
 
     public FileAccessSnapshot? GetFileAccess(ClaimsPrincipal user, string id, string file)
         => Get(user, id, InvestigationKind.File) is not null &&

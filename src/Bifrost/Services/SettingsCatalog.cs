@@ -20,7 +20,7 @@ public static class SettingsCatalog
     public static readonly SettingsSection[] Sections = [
         new("organization", "Organization", "Deployment identity and account defaults", "◇"),
         new("access", "Sign-in & access", "Authentication and administrator access", "⊞"),
-        new("connections", "Data connections", "Adlumin, Microsoft Graph and Google Drive", "⇄"),
+        new("connections", "Data connections", "Adlumin, iboss, Microsoft Graph and Google Drive", "⇄"),
         new("response", "Response & remediation", "Identity, file, email, device and network response", "⛨"),
         new("networks", "Named networks", "CIDR ranges, names and classifications", "◎"),
         new("intelligence", "IP intelligence", "Enrichment credentials and reputation feeds", "⌕"),
@@ -42,10 +42,18 @@ public static class SettingsCatalog
         new("Adlumin:TenantId", "connections", "Adlumin", "Adlumin tenant ID", Help: "Separate from the Entra tenant ID."),
         new("Adlumin:PaginationMode", "connections", "Adlumin", "Pagination mode", "select", "Scroll", Choices: ["Scroll", "Page"]),
         new("Adlumin:MaxPagesPerEndpoint", "connections", "Adlumin", "Maximum pages per endpoint", "pages", "10"),
+        new("Iboss:Enabled", "connections", "iboss", "Enable iboss log lookups", "bool", "false", "Adds direct iboss web logs to User and URL Investigations alongside Adlumin. Read-only; uses the investigation's time range."),
+        new("Iboss:CloudHost", "connections", "iboss", "Cloud API hostname", "iboss-host", "api.ibosscloud.com", "Hostname only. The reporting node is discovered from this account."),
+        new("Iboss:ApiKey", "connections", "iboss", "API token", "secret", Help: "Paste the API Token from iboss, without an authentication prefix. Bifrost uses Bearer for log lookups and Token for legacy recategorization. API Username is not used for these requests. Stored encrypted."),
+        new("Iboss:SubscriptionKey", "connections", "iboss", "Recategorization subscription key", "secret", Help: "The subscriptionKey used by iboss's legacy categorizeUrl API. Required for recategorization only; log lookups do not need it. Stored encrypted."),
+        new("Iboss:AccountId", "connections", "iboss", "Account ID (optional)", "iboss-account", Help: "Leave empty when the token exposes exactly one account. This is a numeric account ID, not the API Username."),
+        new("Iboss:ReporterHost", "connections", "iboss", "Reporter hostname override (optional)", "iboss-host", Help: "Use only to select a reporter or verify a discovered host outside the cloud domain. The API token is sent to this HTTPS host."),
+        new("Iboss:MaxPages", "connections", "iboss", "Maximum log pages", "iboss-pages", "50", "500 filtered rows per page; 90-second lookup budget. Pages are shared across smaller time windows, newest first, including empty requests. iboss filters by user or URL text before returning records. Limit notices identify incomplete results."),
         new("MicrosoftGraph:Enabled", "connections", "Microsoft Graph", "Enable Microsoft Graph", "bool", "true"),
         new("MicrosoftGraph:TenantId", "connections", "Microsoft Graph", "Graph tenant ID", "guid"),
         new("MicrosoftGraph:ClientId", "connections", "Microsoft Graph", "Graph application ID", "guid"),
         new("MicrosoftGraph:ClientSecret", "connections", "Microsoft Graph", "Graph client secret", "secret", Help: "Leave all three Graph credentials empty to reuse the Entra sign-in application."),
+        new("MicrosoftGraph:MessageTraceEnabled", "connections", "Exchange Online message trace", "Enable Exchange Online message trace", "bool", "false", "Uses the Graph credentials above. Grant ExchangeMessageTrace.Read.All application permission with admin consent and provision Microsoft's service principal 8bd644d1-64a1-4d4b-ae52-2e0cbf64e373. Read-only traces load on request for the selected email."),
         new("GoogleDrive:ServiceAccountJson", "connections", "Google Drive", "Google Drive service-account key", "credential", Help: "Upload a service-account JSON key. Its private key is encrypted in the database."),
         new("GoogleDrive:DelegatedUser", "connections", "Google Drive", "Google Drive delegated user", "email"),
         new("GoogleDrive:OwnerDomains", "connections", "Google Drive", "Google Drive owner domains", "domains", Help: "Defaults to the delegated user's domain when empty."),
@@ -88,6 +96,9 @@ public static class SettingsCatalog
         var invalid = field.Kind switch {
             "bool" => value is not ("true" or "false"), "select" => field.Choices?.Contains(value)!=true,
             "guid" => value.Length>0 && !Guid.TryParse(value,out _), "pages" => !int.TryParse(value,out var pages) || pages is <1 or >20,
+            "iboss-pages" => !int.TryParse(value,out var ibossPages) || ibossPages is <1 or >200,
+            "iboss-host" => value.Length>0 && !IbossConnection.ValidHost(value),
+            "iboss-account" => value.Length>0 && !IbossConnection.ValidAccountId(value),
             "https-origin" => value.Length>0 && (!Uri.TryCreate(value,UriKind.Absolute,out var origin)||origin.Scheme!="https"||!origin.IsDefaultPort||origin.UserInfo.Length>0||origin.AbsolutePath!="/"||origin.Query.Length>0||origin.Fragment.Length>0),
             "domain" => value.Length>0 && !Domain(value), "email" => value.Length>0 && !RemediationRules.Email(value),
             "domains" => Split(value).Any(d=>!Domain(d)), "emails" => Split(value).Any(e=>!RemediationRules.Email(e)), _ => false
@@ -102,6 +113,7 @@ public static class SettingsCatalog
             .AddInMemoryCollection(Flatten(values)).Build();
         try { AccessMode.FromConfiguration(config,false); } catch(InvalidOperationException) { throw new SettingsException("The selected sign-in provider needs valid tenant/client credentials and, for Google, allowed domains and investigators."); }
         if (!(config.GetSection("Adlumin").Get<AdluminOptions>() ?? new()).IsValid())throw new SettingsException("Adlumin needs both its API key and tenant ID, or neither, and a page limit between 1 and 20.");
+        var iboss = new IbossConnection(config); if (iboss.Enabled && iboss.Error is { } ibossError) throw new SettingsException(ibossError);
         var graphKeys=new[]{"MicrosoftGraph:TenantId","MicrosoftGraph:ClientId","MicrosoftGraph:ClientSecret"};
         if(graphKeys.Any(k=>!string.IsNullOrEmpty(config[k])) && graphKeys.Any(k=>string.IsNullOrEmpty(config[k])))throw new SettingsException("Complete all three Graph credentials, or clear all three to reuse Entra.");
         var investigators=config.GetSection("GoogleAuthentication:Investigators").Get<string[]>()??[];

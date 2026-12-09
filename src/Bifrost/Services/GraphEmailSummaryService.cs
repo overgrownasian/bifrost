@@ -40,6 +40,8 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             if (token is null) { warnings.Add("Microsoft could not authorize email search. Check app credentials and admin consent."); return Result(); }
             var literal = JsonSerializer.Serialize(field == EmailSearchField.NetworkMessageId ? Guid.Parse(term).ToString("D") : term.Trim());
             var sender = $"SenderFromAddress =~ {literal} or SenderMailFromAddress =~ {literal}";
+            var domain = JsonSerializer.Serialize("@" + term.Trim().TrimStart('@'));
+            var senderDomain = $"SenderFromAddress endswith {domain} or SenderMailFromAddress endswith {domain}";
             var filter = field switch {
                 EmailSearchField.NetworkMessageId => $"NetworkMessageId =~ {literal}",
                 EmailSearchField.InternetMessageId => $"InternetMessageId == {literal}",
@@ -47,6 +49,9 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
                 EmailSearchField.SenderDisplayName => $"SenderDisplayName =~ {literal}",
                 EmailSearchField.Sender => sender,
                 EmailSearchField.Recipient => $"RecipientEmailAddress =~ {literal}",
+                EmailSearchField.SenderDomain => senderDomain,
+                EmailSearchField.RecipientDomain => $"RecipientEmailAddress endswith {domain}",
+                EmailSearchField.SenderOrRecipientDomain => $"({senderDomain}) or RecipientEmailAddress endswith {domain}",
                 _ => $"({sender}) or RecipientEmailAddress =~ {literal}" };
             if (phishing) filter = "ThreatTypes has \"Phish\"";
             var from = start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
@@ -135,6 +140,7 @@ public sealed class GraphEmailSummaryService(IHttpClientFactory clients, GraphCo
             return summary;
         var graph = await LoadAsync(message, investigation, cancellationToken);
         return summary with {
+            Flow = summary.Flow.Concat(graph.Flow).DistinctBy(item => (item.Timestamp,item.Source,item.Action,string.Join(";",item.Recipients),item.Location,item.Detail)).OrderBy(item => item.Timestamp).ToArray(),
             Links = summary.Links.Concat(graph.Links).Distinct().OrderBy(link => link.Url, StringComparer.Ordinal).ThenBy(link => link.Source).ToArray(),
             Clicks = summary.Clicks.Concat(graph.Clicks)
                 .DistinctBy(click => (click.Account?.ToLowerInvariant(), click.Url, click.Action, click.Timestamp, click.Source))

@@ -21,6 +21,9 @@ public static class InvestigationSearch
         if (kind == InvestigationKind.Email)
         {
             if (!Enum.IsDefined(emailField)) return "Choose a supported email search field.";
+            if (emailField is EmailSearchField.SenderDomain or EmailSearchField.RecipientDomain or EmailSearchField.SenderOrRecipientDomain)
+                return Regex.IsMatch(term.Trim().TrimStart('@'), @"^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
+                    ? null : "Enter an email domain such as example.org, without a URL, wildcard or email address.";
             if (emailField == EmailSearchField.NetworkMessageId)
                 return Guid.TryParse(term, out var networkId) && networkId != Guid.Empty ? null : "Enter a valid network message ID.";
             if (emailField == EmailSearchField.InternetMessageId)
@@ -47,6 +50,8 @@ public static class InvestigationSearch
         // Scan the bounded window and match literal URL text locally, as for equivalent IPv6 forms.
         if (kind is InvestigationKind.URL or InvestigationKind.Phishing) return null;
         if (kind == InvestigationKind.User) return term.Split('@')[0].Split('\\')[^1];
+        if (kind == InvestigationKind.Email && emailField is EmailSearchField.SenderDomain or EmailSearchField.RecipientDomain or EmailSearchField.SenderOrRecipientDomain)
+            return PlainToken(term.Trim().TrimStart('@'));
         if (kind == InvestigationKind.Email) return (emailField is EmailSearchField.Subject or EmailSearchField.SenderDisplayName or EmailSearchField.NetworkMessageId or EmailSearchField.InternetMessageId
             ? PlainToken(term) : PlainToken(term.Split('@')[0])) is { Length: > 0 } token ? token : null;
         if (kind == InvestigationKind.IP)

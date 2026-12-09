@@ -146,8 +146,13 @@ public static class EmailMessages
         EmailSearchField.Sender => record.Senders.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.Recipient => record.Recipients.Contains(term, StringComparer.OrdinalIgnoreCase),
         EmailSearchField.SenderOrRecipient => record.Senders.Concat(record.Recipients).Contains(term, StringComparer.OrdinalIgnoreCase),
+        EmailSearchField.SenderDomain => record.Senders.Any(address => DomainMatches(address, term)),
+        EmailSearchField.RecipientDomain => record.Recipients.Any(address => DomainMatches(address, term)),
+        EmailSearchField.SenderOrRecipientDomain => record.Senders.Concat(record.Recipients).Any(address => DomainMatches(address, term)),
         _ => false
     });
+
+    private static bool DomainMatches(string address, string domain) => address.EndsWith("@" + domain.Trim().TrimStart('@'), StringComparison.OrdinalIgnoreCase);
 
     public static IReadOnlyList<EmailMessage> Group(IEnumerable<SecurityEvent> events)
     {

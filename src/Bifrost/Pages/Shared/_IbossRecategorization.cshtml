@@ -1,0 +1,15 @@
+@model Bifrost.Pages.IndexModel
+@{ var contact = User.FindFirst("preferred_username")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? User.FindFirst("email")?.Value ?? User.Identity?.Name ?? ""; }
+<script type="application/json" id="iboss-recategorization-targets">@Html.Raw(Model.RecategorizationTargetsJson)</script>
+<dialog id="iboss-recategorization-dialog" class="iboss-dialog" aria-labelledby="iboss-recategorization-title">
+<header><h2 id="iboss-recategorization-title">Request iboss recategorization</h2><button type="button" class="text-button" id="close-iboss-recategorization">Close</button></header>
+<form method="post" asp-page="/IbossRecategorization" id="iboss-recategorization-form">
+<input type="hidden" name="Investigation" value="@Model.Saved!.Id" />
+<label for="iboss-recategorization-url">URL to review</label><select id="iboss-recategorization-url" name="TargetUrl" required></select>
+<label for="iboss-recategorization-email">Contact email</label><input type="email" id="iboss-recategorization-email" name="Email" value="@(contact.Contains('@') ? contact : "")" maxlength="254" required autocomplete="email" />
+<label for="iboss-recategorization-note">Why should this URL be recategorized?</label><textarea id="iboss-recategorization-note" name="Note" maxlength="3000" required placeholder="Describe the content or behavior iboss should review, including anything hidden on the page."></textarea>
+<p>Your email and reason are sent separately to iboss. Acceptance confirms submission, not a category change or email notification.</p>
+<p id="iboss-recategorization-status" role="status" aria-live="polite"></p>
+<div class="iboss-actions"><button type="submit" class="primary-button" id="submit-iboss-recategorization">Submit to iboss</button></div>
+</form>
+</dialog>

@@ -157,6 +157,14 @@ builder.Services.AddHttpClient<AdluminService>(client =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
   .RemoveAllLoggers(); // URLs contain account identifiers and scroll tokens.
 builder.Services.AddScoped<InvestigationService>();
+builder.Services.AddSingleton<IbossConnection>();
+builder.Services.AddScoped<IbossService>();
+builder.Services.AddHttpClient("Iboss", client => {
+    // URL searches across the tenant can need longer than 25 seconds to return their first filtered page.
+    client.Timeout = TimeSpan.FromSeconds(60);
+    client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false,
+    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate }).RemoveAllLoggers();
 builder.Services.AddScoped<FileInvestigationService>();
 builder.Services.AddScoped<FileAccessService>();
 builder.Services.AddHttpClient("FileProviders", client => {
@@ -165,6 +173,8 @@ builder.Services.AddHttpClient("FileProviders", client => {
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<InvestigationCache>();
+builder.Services.AddSingleton<InvestigationRunner>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<InvestigationRunner>());
 builder.Services.AddSingleton(serviceProvider => new AuthenticationNetworks(
     settings, Path.Combine(storage.Directory, "authentication-networks.json"),
     builder.Configuration.GetSection("AuthenticationNetworks:ExpectedCidrs").Get<string[]>() ?? []));
@@ -228,6 +238,8 @@ builder.Services.AddHttpClient("GraphSafeLinks", client =>
 builder.Services.AddScoped<GraphSafeLinksService>();
 builder.Services.AddScoped<AdluminEmailSummaryService>();
 builder.Services.AddScoped<GraphEmailSummaryService>();
+builder.Services.AddScoped<EmailHeadersService>();
+builder.Services.AddScoped<EmailTraceService>();
 builder.Services.AddHttpClient("Remediation", client => {
     client.Timeout = TimeSpan.FromSeconds(25);
     client.MaxResponseContentBufferSize = 256 * 1024;

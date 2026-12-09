@@ -31,8 +31,11 @@ internal static class EvidenceLockerChecks
         check(store.List(other).Count == 0 && !store.Get(owner, id).Case.Shared, "new cases are private and absent from another investigator's list");
         Reject(() => store.Get(other, id), 404, "private case evidence cannot be read by another investigator");
         var record = Event(); var capture = Capture(record);
+        capture = capture with { Result = capture.Result with { IsLoading = true, SourceStatus = [new("iboss API", "Loading", 1)] } };
         check(store.Capture(owner, id, [(capture, record)], "Initial note") == 1 && store.Capture(owner, id, [(capture, record)], "Replacement attempt") == 0, "exact original is deduplicated without overwriting its note or capture");
         var detail = store.Get(owner, id); var evidence = detail.Evidence.Single();
+        check(evidence.Snapshot.Context.GetProperty("IsLoading").GetBoolean() && evidence.Snapshot.Context.GetProperty("SourceStatus")[0].GetProperty("State").GetString() == "Loading",
+            "case evidence records that its investigation was still loading at capture time");
         check(evidence.Snapshot.RawJson == record.Raw.GetRawText() && evidence.RawSha256 == EvidenceLocker.Hash(record.Raw.GetRawText()) && evidence.Note == "Initial note" &&
             evidence.Snapshot.Query.Start == capture.Result.Start && evidence.Snapshot.Context.GetProperty("Warnings")[0].GetString() == "Partial source coverage", "capture preserves original bytes, source window, annotations and incomplete coverage");
         var reopened = new EvidenceLocker(folder, TimeProvider.System);

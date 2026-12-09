@@ -10,11 +10,13 @@ vm.runInNewContext(fs.readFileSync("src/Bifrost/wwwroot/js/investigation-navigat
 const api = context.window.BifrostInvestigationNavigation;
 const expires = Date.now() + 60000;
 api.save("one", expires, { source: "office365", outsideNetworks: true, entity: { type: "ips", value: "8.8.8.8" },
-    selected: "event-1", page: 2, behavior: "authentications", detailTab: "raw", expanded: true, scroll: 321, events: ["SECRET EVIDENCE"] });
+    selected: "event-1", page: 2, behavior: "authentications", detailTab: "raw", expanded: true, scroll: 321, searchQuery: '(iboss OR "Microsoft 365") AND NOT blocked', searchMatch: () => true, events: ["SECRET EVIDENCE"] });
 const restored = api.load("one");
 assert.equal(restored.source, "office365"); assert.equal(restored.outsideNetworks, true);
 assert.equal(restored.entity.value, "8.8.8.8"); assert.equal(restored.selected, "event-1"); assert.equal(restored.page, 2);
 assert.equal(restored.detailTab, "raw"); assert.equal(restored.scroll, 321); assert.equal(restored.expanded, true);
+assert.equal(restored.searchQuery, '(iboss OR "Microsoft 365") AND NOT blocked'); assert.equal(restored.searchMatch, undefined);
+assert.equal(api.load("different").searchQuery, "");
 assert(!stored.includes("SECRET EVIDENCE")); assert.equal(api.load("different").selected, null);
 api.save("user-filter", expires, { entity: { type: "users", value: "alice@example.com" } });
 assert.equal(api.load("user-filter").entity.type, "users"); assert.equal(api.load("user-filter").entity.value, "alice@example.com");

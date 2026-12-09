@@ -11,6 +11,22 @@
 { <div class="email-auth-result @result.Tone"><strong>@result.Protocol</strong><span>@result.Label</span></div> }
 </div>
 </section>
+<details class="email-flow">
+<summary>Mailflow &amp; diagnostics <span class="count">@Model.Flow.Length</span></summary>
+@if (Model.Flow.Length == 0) { <p class="email-scope">No delivery steps in the collected evidence. Use Exchange message trace below to query the provider.</p> }
+else {
+<p class="email-role-note">Recorded delivery observations, oldest first. Send success does not confirm recipient delivery.</p>
+<ol class="email-flow-steps">
+@foreach (var step in Model.Flow) {
+<li><div><strong>@step.Action</strong> @if (step.Timestamp is { } time) { <time data-cache-time datetime="@time.ToString("O")">@time.ToString("u")</time> }</div>
+<p>@(step.Recipients.Length > 0 ? string.Join("; ",step.Recipients) : "Recipient not reported")</p>
+@if (step.Location is not null) { <p>Location: @step.Location</p> }
+@if (step.Detail is not null) { <p>@step.Detail</p> }
+<small>@step.Source</small></li>
+}
+</ol>
+}
+</details>
 <section class="email-connections" aria-labelledby="email-connections-title">
 <div class="email-connections-heading"><h3 id="email-connections-title">Connected evidence</h3><span>People and links associated with this message</span></div>
 <div class="email-people-columns">

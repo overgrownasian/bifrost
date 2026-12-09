@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Bifrost.Models;
 
-public enum EmailSearchField { SenderOrRecipient, Sender, Recipient, Subject, NetworkMessageId, InternetMessageId, SenderDisplayName }
+public enum EmailSearchField { SenderOrRecipient, Sender, Recipient, Subject, NetworkMessageId, InternetMessageId, SenderDisplayName, SenderDomain, RecipientDomain, SenderOrRecipientDomain }
 
 public sealed class InvestigationQuery : IValidatableObject
 {
@@ -42,6 +42,7 @@ public sealed record SecurityEvent(string Id, DateTimeOffset? Timestamp, string 
     public UrlActivity? UrlActivity { get; init; }
     public string? SignInId { get; init; }
     public string? SignInAuditId { get; init; }
+    public string? WebRequestId { get; init; }
     public string? BehaviorId { get; init; }
     public IReadOnlyList<string> BehaviorCategories { get; init; } = [];
     public bool IsAuthentication { get; init; }
@@ -65,6 +66,8 @@ public sealed record SourceNetworkAssessment(string Status, IReadOnlyList<Source
 public sealed record InvestigationResult(string Account, DateTimeOffset Start, DateTimeOffset End,
     bool IsDemo, IReadOnlyList<SecurityEvent> Events, IReadOnlyList<string> Warnings, int RecordsScanned)
 {
+    public bool IsLoading { get; init; }
+    public IReadOnlyList<InvestigationSourceStatus> SourceStatus { get; init; } = [];
     public IReadOnlyList<string> SearchSources { get; init; } = ["Adlumin"];
     public string? EvidenceCaptureId { get; init; }
     public IReadOnlyDictionary<string, IpInformation> IpDetails { get; init; } = new Dictionary<string, IpInformation>();
@@ -74,3 +77,4 @@ public sealed record InvestigationResult(string Account, DateTimeOffset Start, D
     public string NetworkPolicyVersion { get; init; } = "";
     public string? NetworkPolicyWarning { get; init; }
 }
+public sealed record InvestigationSourceStatus(string Name, string State, int Records = 0);

@@ -86,7 +86,7 @@ internal static class SettingsChecks
         var identity=(ClaimsIdentity)user.Identity!;var adminClaims=identity.FindAll("roles").Where(c=>c.Value==SettingsCatalog.AdminRole).ToArray();foreach(var c in adminClaims)identity.RemoveClaim(c);
         async Task<HttpResponseMessage> Get(string path){using var req=new HttpRequestMessage(HttpMethod.Get,path);req.Headers.Add("Cookie",cookie());return await web.SendAsync(req);}
         check((await Get("/Settings")).StatusCode==HttpStatusCode.Redirect&&(await Get("/Connections")).StatusCode==HttpStatusCode.Redirect,"ordinary investigators cannot read Settings or legacy Connections");
-        foreach(var handler in new[]{"Save","Networks","ToggleReputationSource","RefreshReputationSource","CleanMigration","SaveCustomSource","DeleteCustomSource"})
+        foreach(var handler in new[]{"Save","Networks","ToggleReputationSource","RefreshReputationSource","CleanMigration","SaveCustomSource","DeleteCustomSource","TestIboss"})
         {
             using var denied=new HttpRequestMessage(HttpMethod.Post,"/Settings?handler="+handler){Content=new FormUrlEncodedContent([])};
             denied.Headers.Add("Cookie",cookie());
@@ -97,6 +97,14 @@ internal static class SettingsChecks
         check(response.StatusCode==HttpStatusCode.OK&&response.Headers.CacheControl?.NoStore==true&&!html.Contains("test-placeholder")&&html.Contains("Stored securely"),"admin Settings renders credential presence without exposing secrets and disables browser caching");
         check(html.Contains("Find a setting")&&html.Contains("Response &amp; remediation")&&html.Contains("Bifrost.Admin"),"Settings supplies organized categories, search and role setup guidance");
         var csrf=System.Text.RegularExpressions.Regex.Match(html,"name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+        var connectionHtml = await (await Get("/Settings?section=connections")).Content.ReadAsStringAsync();
+        check(connectionHtml.Contains("Iboss:ApiKey") && connectionHtml.Contains("API token") && connectionHtml.Contains("API Username is not used") && connectionHtml.Contains("Test iboss connection") &&
+            connectionHtml.Contains("Iboss:SubscriptionKey") && connectionHtml.Contains("Recategorization subscription key"), "admin data connections expose token and encrypted recategorization subscription key separately from the unused API Username");
+        using (var testRequest = new HttpRequestMessage(HttpMethod.Post, "/Settings?handler=TestIboss") { Content = new FormUrlEncodedContent([]) })
+        {
+            testRequest.Headers.Add("Cookie", cookie());
+            check((await web.SendAsync(testRequest)).StatusCode == HttpStatusCode.BadRequest, "iboss connection tests require antiforgery protection");
+        }
         var store=services.GetRequiredService<SecureSettings>();var revision=store.Configuration().Revision;
         async Task<HttpResponseMessage> Post(bool token,string domain="example.org")
         {

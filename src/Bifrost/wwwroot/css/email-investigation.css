@@ -27,6 +27,26 @@
 .email-result-recipients>strong{font-size:14px}.email-result-identity>.warning-text{color:#f4bd69}
 .email-pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:14px;margin:18px 0;font-size:12px;color:var(--muted)}
 .email-selected h2{margin:15px 0 8px;overflow-wrap:anywhere;font-size:20px}
+.email-selected-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 20px}
+.email-selected-heading h2{min-width:0}.email-selected-heading .text-button{text-decoration:underline;white-space:nowrap}
+.email-message-tools{display:flex;flex-wrap:wrap;gap:16px}.email-content-mode #email-headers-text{font:14px/1.7 "Segoe UI",sans-serif}
+.email-headers-dialog{width:min(1020px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);height:min(780px,calc(100dvh - 32px));padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}
+.email-headers-dialog[open]{display:flex;flex-direction:column}.email-headers-dialog::backdrop{background:#020c16c9}
+.email-headers-dialog>.section-heading{flex:none;padding:16px 20px;border-bottom:1px solid var(--line)}
+.email-headers-dialog h2{margin:0;font-size:20px}.email-headers-body{padding:16px 20px;display:flex;flex:1;flex-direction:column;min-height:100px;overflow:auto;gap:10px}
+.email-headers-subject{margin:0;font-size:13px;overflow-wrap:anywhere;color:var(--muted)}
+.email-headers-lookup{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.email-headers-lookup label:first-child{flex:1;min-width:180px}
+.email-headers-dialog label{font-size:12px;color:var(--muted);display:grid;gap:6px}.email-headers-dialog select{max-width:100%;width:100%}
+.email-headers-source{font-size:12px;color:var(--cyan);margin:0;overflow-wrap:anywhere}
+#email-headers-text{flex:1;min-height:180px;width:100%;resize:none;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:14px;font:12px/1.65 Consolas,"Cascadia Mono",monospace;tab-size:4}
+.email-preview-tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);flex:none}.email-preview-tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);padding:10px 2px;font:600 13px "Segoe UI",sans-serif;cursor:pointer}.email-preview-tabs button[aria-selected="true"]{color:var(--cyan);border-bottom-color:var(--cyan)}
+.email-preview-panel{display:flex;flex-direction:column;flex:1;min-height:180px;overflow:auto}.email-headers-parsed{font-size:12px;line-height:1.5}.email-headers-parsed>.email-role-note{margin-bottom:12px}.email-header-table{overflow:auto;margin-bottom:20px}.email-header-table table{width:100%;border-collapse:collapse;text-align:left;table-layout:fixed}.email-header-table caption{text-align:left;font-size:14px;font-weight:600;padding:0 0 9px;color:var(--text)}.email-header-table th{background:var(--raised);color:var(--muted);font-weight:600}.email-header-table td,.email-header-table th{padding:9px 10px;border:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}.email-header-table .header-result-pass{color:#69d8bd}.email-header-table table:has(th:nth-child(6)){min-width:780px}.email-header-table table:has(th:nth-child(6)) th:first-child{width:42px}.email-header-table table:has(th:nth-child(6)) th:nth-child(5){width:90px}
+.email-header-table table:not(:has(th:nth-child(3))) th:first-child{width:28%}.email-content-mode #email-headers-parsed-panel{overflow:hidden}
+#email-headers-html{width:100%;flex:1;min-height:180px;border:0;background:white}#email-headers-html-empty{padding:14px}
+.email-headers-footer{flex:none;padding:14px 20px;border-top:1px solid var(--line)}.email-headers-actions{display:flex;flex-wrap:wrap;gap:10px}
+.email-headers-dialog .email-scope,.email-headers-dialog .email-role-note{margin:0}.email-headers-footer .email-role-note{margin-top:8px}
+.email-headers-dialog :focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.email-headers-dialog [hidden]{display:none}
+@media(max-width:650px){.email-headers-dialog>.section-heading,.email-headers-body,.email-headers-footer{padding:12px}.email-headers-actions button{flex:1}.email-headers-lookup label{flex:1}}
 .email-message-facts{display:grid;grid-template-columns:170px minmax(0,1fr);gap:9px 20px;font-size:12px;line-height:1.6}
 .email-message-facts dt{color:var(--muted)}.email-message-facts dd{margin:0;overflow-wrap:anywhere;max-height:160px;overflow:auto}
 .email-authentication{display:flex;flex-wrap:wrap;gap:10px 24px;padding:12px 0;border-block:1px solid var(--line)}
@@ -62,6 +82,16 @@
 .email-visualizations{grid-template-columns:1fr}.email-visualizations #activity-chart{max-width:600px;max-height:135px;display:block;margin:auto}
 #email-summary-form{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:16px}#email-summary-status{font-size:12px;color:var(--muted)}
 .email-identifiers{font-size:12px;color:var(--muted);margin-top:12px}.email-identifiers summary{cursor:pointer}
+.email-flow{margin-top:18px;padding:12px 0;border-bottom:1px solid var(--line)}.email-flow>summary{cursor:pointer;font-size:14px;font-weight:600}
+.email-flow-steps{list-style:none;padding:0 0 0 8px;margin:16px 0;font-size:12px;max-height:420px;overflow:auto}
+.email-flow-steps>li{border-left:2px solid var(--line);padding:0 14px 18px;overflow-wrap:anywhere}.email-flow-steps>li>div{display:flex;gap:14px;flex-wrap:wrap}
+.email-flow-steps time,.email-flow-steps small{color:var(--muted);font-size:11px;display:block}.email-flow-steps p{margin-top:5px;white-space:pre-wrap}
+.email-flow-steps pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;color:var(--muted)}
+.email-trace{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.email-trace form{margin:0}
+.email-trace-recipient{margin-top:10px;border:1px solid var(--line);border-radius:4px}.email-trace-recipient>summary{cursor:pointer;padding:12px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;font-size:13px}
+.email-trace-recipient>summary strong{flex:1;min-width:180px;overflow-wrap:anywhere}.email-trace-recipient>summary small{color:var(--muted);font-size:11px}
+.email-trace-recipient>summary::before{content:'▸';color:var(--cyan)}.email-trace-recipient[open]>summary::before{content:'▾'}
+.email-trace-facts{padding:0 14px 12px;font-size:12px}.email-trace-facts>p{color:var(--muted)}
 @media(max-width:850px){.email-people-columns{grid-template-columns:1fr;gap:20px}}
 @media(max-width:1100px){.investigation-page .email-search-form{grid-template-columns:250px minmax(140px,1fr) 150px}.email-search-form>.primary-button{grid-column:1/-1}.email-result-head,.email-result-row{grid-template-columns:minmax(160px,2fr) minmax(100px,1fr) 145px;gap:15px}}
 @media(max-width:650px){.investigation-page .email-search-form{grid-template-columns:minmax(0,1fr)}.email-search-form>.search-period{grid-column:1;grid-row:auto}.email-search-form>.search-account{grid-column:1;grid-row:auto}.email-result-head{display:none}.email-result-row{grid-template-columns:1fr;gap:12px}.email-result-recipients{display:flex;flex-wrap:wrap;gap:8px}.email-result-recipients>strong:before{content:'Recipients: ';font-weight:400}.email-result-time{display:flex;justify-content:space-between;gap:8px}.email-message-facts{grid-template-columns:1fr;gap:3px}.email-message-facts dd{margin-bottom:9px}}

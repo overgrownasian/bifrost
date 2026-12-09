@@ -127,7 +127,7 @@ public sealed class EvidenceLocker
             if (Convert.ToInt32(Command(db, tx, "SELECT COUNT(*) FROM Evidence WHERE CaseId=$id AND IdentityHash=$hash", ("$id", id), ("$hash", identity)).ExecuteScalar()) > 0) continue;
             var query = new InvestigationQuery { Account = capture.Query.Account, Kind = capture.Query.Kind, Hours = capture.Query.Hours, Start = capture.Result.Start, End = capture.Result.End };
             var snapshot = new EvidenceSnapshot(1, item, raw, query, capture.Origin, capture.LoadedAt, clock.GetUtcNow(), actor.Name,
-                JsonSerializer.SerializeToElement(new { capture.Result.NetworkPolicyVersion, capture.Result.Warnings, capture.Result.EnrichmentWarnings, capture.Result.NetworkPolicyWarning,
+                JsonSerializer.SerializeToElement(new { capture.Result.NetworkPolicyVersion, capture.Result.IsLoading, capture.Result.SourceStatus, capture.Result.Warnings, capture.Result.EnrichmentWarnings, capture.Result.NetworkPolicyWarning,
                     IpDetails = capture.Result.IpDetails.Where(pair => item.Ips.Contains(pair.Key)).ToDictionary(),
                     IpReputations = capture.Result.IpReputations.Where(pair => item.Ips.Contains(pair.Key)).ToDictionary(), capture.Result.ReputationFeeds }));
             var json = JsonSerializer.Serialize(snapshot); var size = Encoding.UTF8.GetByteCount(json);

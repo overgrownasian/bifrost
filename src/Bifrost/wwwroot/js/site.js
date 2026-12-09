@@ -12,14 +12,15 @@
         const updateEmailSearch = () => {
             const subject = emailField.value === "Subject", input = document.getElementById("Query_Account");
             const senderName = emailField.value === "SenderDisplayName";
+            const domain = emailField.value.endsWith("Domain");
             const messageId = emailField.value === "NetworkMessageId" || emailField.value === "InternetMessageId";
             input.maxLength = messageId ? 1024 : 254;
             input.placeholder = emailField.value === "NetworkMessageId" ? "00000000-0000-0000-0000-000000000000" :
                 emailField.value === "InternetMessageId" ? "<message@example.com>" :
-                subject ? "Invoice review" : senderName ? "Casey Sender" : emailField.value === "Recipient" ? "recipient@example.com" : "sender@example.com";
+                domain ? "example.org" : subject ? "Invoice review" : senderName ? "Casey Sender" : emailField.value === "Recipient" ? "recipient@example.com" : "sender@example.com";
             document.querySelector('label[for="Query_Account"]').textContent = emailField.value === "NetworkMessageId" ? "Network message ID" :
                 emailField.value === "InternetMessageId" ? "Internet message ID" :
-                subject ? "Subject (exact)" : senderName ? "Sender display name (exact)" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
+                domain ? "Email domain (exact)" : subject ? "Subject (exact)" : senderName ? "Sender display name (exact)" : emailField.value === "SenderOrRecipient" ? "Email address" : emailField.value + " email";
         };
         emailField.addEventListener("change", updateEmailSearch); updateEmailSearch();
     }
@@ -28,9 +29,18 @@
     document.querySelectorAll("[data-cache-time]").forEach(node => { node.textContent = cacheTime.format(new Date(node.dateTime)); });
     search?.addEventListener("submit", event => {
         if (!searchTime.read()) { event.preventDefault(); return; }
+        // Disabled submit buttons are omitted from form data.
+        if (event.submitter?.name === "Refresh") {
+            let force = search.querySelector('input[name="Refresh"]');
+            if (!force) { force = document.createElement("input"); force.type = "hidden"; force.name = "Refresh"; search.append(force); }
+            force.value = "true";
+        }
         document.querySelectorAll('#investigation-search button[type="submit"],button[form="investigation-search"]').forEach(button => { button.disabled = true; });
         if (event.submitter) event.submitter.textContent = "Investigating…";
         search.setAttribute("aria-busy", "true");
+        document.getElementById("investigation-search-progress").hidden = false;
+        const progress = document.getElementById("investigation-progress");
+        if (progress) progress.hidden = true;
     });
     window.addEventListener("pageshow", event => { if (event.persisted) window.location.reload(); });
     const dataElement = document.getElementById("investigation-data");
@@ -56,6 +66,33 @@
     const navigationState = window.BifrostInvestigationNavigation;
     const restored = navigationState.load(savedInvestigation?.value);
     const state = { ...restored, behaviorIds: null };
+    const timelineSearch = document.getElementById("timeline-search-query");
+    const timelineSearchError = document.getElementById("timeline-search-error");
+    timelineSearch.value = state.searchQuery;
+    function readTimelineSearch() {
+        try {
+            const match = window.BifrostTimelineSearch.compile(timelineSearch.value);
+            state.searchQuery = timelineSearch.value;
+            state.searchMatch = match;
+            timelineSearchError.hidden = true;
+            timelineSearch.removeAttribute("aria-invalid");
+            return true;
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            timelineSearchError.textContent = "Search not applied: " + error.message + " The current filters remain in effect.";
+            timelineSearchError.hidden = false;
+            timelineSearch.setAttribute("aria-invalid", "true");
+            return false;
+        }
+    }
+    if (!readTimelineSearch()) state.searchMatch = () => false;
+    document.getElementById("timeline-search").addEventListener("submit", event => {
+        event.preventDefault();
+        if (readTimelineSearch()) applyFilters();
+    });
+    document.getElementById("clear-timeline-search").addEventListener("click", () => {
+        timelineSearch.value = ""; readTimelineSearch(); applyFilters(); timelineSearch.focus();
+    });
     state.selected = byId.get(state.selected)?.id ?? state.selected;
     let visualizedOutsideNetworks;
     const saveNavigation = () => navigationState.save(savedInvestigation?.value, Date.parse(savedInvestigation?.dataset.expires), { ...state, scroll: window.scrollY });
@@ -151,6 +188,7 @@
         document.getElementById("record-sources").hidden = originals.length < 2;
         originals.forEach((record, index) => sourcePicker.add(new Option((index + 1) + ". " + signIns.recordLabel(record), record.id)));
         event = originals.find(record => record.id === sourceId) || originals[0];
+        window.BifrostIbossRecategorization?.select(event);
         window.BifrostEmailInvestigation?.select(event);
         window.BifrostFileInvestigation?.select(event);
         urlPivot?.select(event);
@@ -211,7 +249,11 @@
         }
         const facts = document.getElementById("detail-facts");
         facts.replaceChildren();
-        document.getElementById("provider-details").hidden = !event.facts.length;
+        const providerDetails = document.getElementById("provider-details");
+        providerDetails.hidden = !event.facts.length;
+        const evidence = document.getElementById("detail-evidence");
+        if (event.provider === "iboss") evidence.prepend(providerDetails);
+        else evidence.append(providerDetails);
         setText("provider-details-title", (event.provider || "Record") + " details");
         for (const fact of event.facts) {
             const label = document.createElement("dt"), value = document.createElement("dd");
@@ -289,9 +331,9 @@
             }
             state.behaviorIds = report.find(item => item.key === state.behavior)?.eventIds ?? null;
             const selected = report.find(item => item.key === state.behavior);
-            const filtered = state.kind !== "all" || state.source || state.entity || state.bucket !== null || state.outsideNetworks;
+            const filtered = state.kind !== "all" || state.source || state.entity || state.bucket !== null || state.outsideNetworks || state.searchQuery;
             setText("behavior-scope", report.some(item => item.ambiguous) ? "Multiple actor identities match this username. Search by full email to attribute behavior; matching timeline evidence remains available." :
-                (data.warnings.length ? "Partial counts. " : "") + (filtered ? "Counts follow timeline filters. " : "Counts cover the selected time range. ") +
+                (data.isLoading ? "Provisional counts. " : data.warnings.length ? "Partial counts. " : "") + (filtered ? "Counts follow timeline filters. " : "Counts cover the selected time range. ") +
                 (selected ? selected.label + ": " + selected.count + " actions / " + selected.recordCount + " evidence records. Select again to clear." +
                     (selected.key === "file-opened" ? " " + selected.detail : "") : "Select an action to inspect its evidence."));
         }
@@ -314,13 +356,14 @@
         renderRows(page.events);
         setText("visible-count", count);
         const range = count ? (page.page * 100 + 1) + "–" + (page.page * 100 + page.events.length) : "0";
-        setText("timeline-status", "Showing " + range + " of " + count + " matching events" + (data.warnings.length || data.graphWarnings?.length ? " / partial results" : ""));
+        setText("timeline-status", "Showing " + range + " of " + count + " matching events" + (data.isLoading ? " / loading, provisional counts" : data.warnings.length || data.graphWarnings?.length ? " / partial results" : ""));
         document.getElementById("timeline-pagination").hidden = page.pages <= 1;
         document.getElementById("timeline-previous").disabled = page.page === 0;
         document.getElementById("timeline-next").disabled = page.page + 1 === page.pages;
         setText("timeline-page-status", "Page " + (page.page + 1) + " of " + page.pages);
         document.getElementById("filtered-empty").hidden = count > 0 || data.events.length === 0;
         const descriptions = [];
+        if (state.searchQuery.trim()) descriptions.push("Search: " + state.searchQuery);
         if (state.kind === "detections") descriptions.push("Detections");
         if (state.kind === "activity") descriptions.push("Activity / snapshots excluded");
         if (state.kind === "snapshots") descriptions.push("Device status");
@@ -372,6 +415,7 @@
         Object.assign(state, { kind: "all", source: "", entity: null, bucket: null, outsideNetworks: false, behavior: "", behaviorIds: null });
         document.getElementById("outside-networks-filter").checked = false;
         document.getElementById("source-filter").value = "";
+        timelineSearch.value = ""; readTimelineSearch();
         applyFilters();
     }
     document.getElementById("clear-filters").addEventListener("click", clearFilters);
@@ -547,7 +591,7 @@
         moreEntities.addEventListener("toggle", event => { state.expanded = event.target.open; saveNavigation(); });
     }
     applyFilters(false);
-    window.BifrostUserSignInLogs?.bind(sourceData, event => {
+    const signInLogs = window.BifrostUserSignInLogs?.bind(sourceData, event => {
         const target = byId.get(event.id);
         if (!target) return;
         clearFilters();
@@ -564,4 +608,40 @@
     });
     document.querySelector('[data-detail-tab="' + state.detailTab + '"]').click();
     if (savedInvestigation && restored.scroll) requestAnimationFrame(() => window.scrollTo({ top: restored.scroll, behavior: "instant" }));
+    window.BifrostInvestigationProgress?.bind(sourceData, update => {
+        const selected = state.selected, original = document.getElementById("evidence-source").value;
+        const scroll = eventList.scrollTop, inspectorScroll = document.querySelector(".inspector").scrollTop;
+        Object.assign(sourceData, update.result);
+        Object.assign(data, sourceData, { events: signIns.merge(sourceData.events) });
+        byId.clear();
+        for (const event of data.events) for (const record of event.sourceRecords || [event]) byId.set(record.id, event);
+        caseSelection?.update(data.events);
+        urlPivot?.update(update.urlTargets);
+        window.BifrostIbossRecategorization?.update(update.recategorizationTargets);
+        window.BifrostEmailInvestigation?.update?.(update.emailTargets);
+        window.BifrostFileInvestigation?.update?.(update.fileTargets);
+        signInLogs?.update(sourceData);
+        const sourceFilter = document.getElementById("source-filter");
+        sourceFilter.replaceChildren(new Option("All sources", ""));
+        for (const provider of new Set(data.events.map(event => event.provider).filter(Boolean))) sourceFilter.add(new Option(provider, "provider:" + provider));
+        for (const source of new Set(data.events.map(event => event.source))) sourceFilter.add(new Option(source.replaceAll("_", " "), source));
+        sourceFilter.value = state.source;
+        if (!sourceFilter.value) state.source = "";
+        setText("total-records", data.events.length);
+        setText("total-detections", data.events.filter(event => event.isDetection).length);
+        setText("total-devices", new Set(data.events.flatMap(event => event.devices).map(value => value.toLowerCase())).size);
+        setText("total-ips", new Set(data.events.flatMap(event => event.ips)).size);
+        setText("records-scanned", data.recordsScanned + " source records scanned");
+        document.querySelector('[data-kind="snapshots"]').hidden = !data.events.some(event => event.isSnapshot);
+        const behaviorLabel = document.getElementById("behavior-evidence-label");
+        if (behaviorLabel) behaviorLabel.textContent = data.isLoading ? "Loading / provisional counts" : data.warnings.length ? "Partial evidence" : "Loaded evidence";
+        const empty = document.getElementById("initial-empty");
+        if (empty) empty.hidden = data.isLoading || data.events.length > 0;
+        visualizedOutsideNetworks = undefined;
+        applyFilters(false);
+        if (selected && byId.has(selected)) selectEvent(byId.get(selected), false, original);
+        eventList.scrollTop = scroll;
+        document.querySelector(".inspector").scrollTop = inspectorScroll;
+        window.dispatchEvent(new CustomEvent("bifrost-evidence-updated", { detail: sourceData }));
+    });
 })();

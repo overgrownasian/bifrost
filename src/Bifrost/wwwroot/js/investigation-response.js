@@ -113,5 +113,8 @@
         catch(error){responseError=error.message+" Check progress and provider state before retrying.";setStatus(responseError);try{const response=await fetch("/InvestigationResponse?handler=Progress&operation="+encodeURIComponent(plan.id));if(response.ok)renderResults((await response.json()).results);}catch{}}
         finally{clearInterval(poll);busy=false;refreshDisabled(false);targets=[];renderTargets();$("selected").textContent="Refresh current status to prepare another response.";if(sharingHost)await load();if(responseError)setStatus(responseError);}
     });
+    window.addEventListener("bifrost-evidence-updated", event => {
+        if (!event.detail.isLoading && event.detail.events.length && !targets.length && !busy && !loading) void load();
+    });
     void load();
 })();
