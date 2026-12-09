@@ -15,7 +15,7 @@ public sealed class FileAccessModel(InvestigationCache cache, FileAccessService 
     {
         if (access.LocalDemo) return StatusCode(403);
         if (cache.Get(User, Investigation, InvestigationKind.File) is not { } saved || saved.Result.IsDemo) return NotFound();
-        var file = Services.FileEvidence.Group(saved.Result.Events).FirstOrDefault(file => file.Key == FileKey);
+        var file = Services.FileEvidence.Group(saved.Result).FirstOrDefault(file => file.Key == FileKey);
         if (file is null) return NotFound();
         var snapshot = await files.LoadAsync(file, cancellationToken);
         cache.SaveFileAccess(User, Investigation, file.Key, snapshot);

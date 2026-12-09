@@ -199,6 +199,24 @@ internal static class ResourceResponseChecks
             var mailTarget=new ResponseTarget("Google Gmail","gmail1","Synthetic mail","INBOX",new(){["Mailbox"]="owner@example.org",["Mailbox ID"]="123",["Internet Message-ID"]="<one@example.org>",["Folder / labels"]="INBOX",["Version"]="1"},[],["TrashMail"],clock.Now);
             check((await provider.Execute(new("gmail-op","TrashMail",mailTarget,new(),"Synthetic mailbox cleanup"),default)).Outcome=="VerifiedSuccessful"&&calls.Calls.Any(c=>c.Method=="POST"&&c.Url.EndsWith("/messages/gmail1/trash")),"Gmail response verifies the primary mailbox, exact Message-ID and resulting trash label");
         }
+        var evidence=new SecurityEvent("mail",clock.Now,"Mail","Mail","Informational","endpoint_data",false,"owner@example.org",[],[],
+            JsonSerializer.SerializeToElement(new{InternetMessageId="<one@example.org>",RecipientAddress="owner@example.org",Subject="Synthetic mail"}));
+        var saved=Saved(InvestigationKind.Email,"owner@example.org",clock,[evidence]);
+        var selection=EmailMessages.Group(saved.Result.Events).Single().Key;
+        config["Remediation:Mail:MicrosoftEnabled"]="false";
+        foreach(var directoryDenied in new[]{true,false})
+        {
+            var replies=new List<HttpResponseMessage>{Json(Token),Json(Token)};
+            if(!directoryDenied)replies.Add(Json(ownerUser));
+            replies.Add(Json("{\"private\":\"DO_NOT_EXPOSE\"}",HttpStatusCode.Forbidden));
+            using var calls=new Http(replies.ToArray());using var cache=new InvestigationCache(clock);
+            var provider=new MailResponder(new(calls,new(config),config),config,clock,cache);
+            var status=await provider.Load(saved,selection,User(),default);
+            check(status.Targets.Length==0&&status.Messages.Single().Contains(directoryDenied?"Admin SDK Directory API — recipient verification":"Gmail API — exact-message search")&&
+                !status.Messages[0].Contains("DO_NOT_EXPOSE")&&!calls.Calls.Any(c=>c.Url.EndsWith("/trash")),
+                "mail response identifies the denied "+(directoryDenied?"Directory verification":"Gmail search")+" without leaking provider bodies or changing mail");
+        }
+        config["Remediation:Mail:MicrosoftEnabled"]="true";
     }
     private static async Task Sharing(Action<bool,string> check,IConfiguration config,Clock clock)
     {

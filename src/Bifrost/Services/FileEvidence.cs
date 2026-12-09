@@ -62,6 +62,22 @@ public static class FileEvidence
         var editor = type switch { "document" => "document", "spreadsheet" => "spreadsheets", "presentation" => "presentation", _ => null };
         return editor is null ? "https://drive.google.com/file/d/" + id + "/view" : "https://docs.google.com/" + editor + "/d/" + id + "/edit";
     }
+    public static FileIdentity? DirectTarget(string value)
+    {
+        value = value.Trim();
+        if (WebUrl(value) is { } url && LinkSearchValue(url) is { } identity)
+        {
+            var uri = new Uri(url);
+            if (uri.Host is "docs.google.com" or "drive.google.com")
+                return new("Google Drive", "Google Drive document", identity, GoogleDocumentUrl(identity, null));
+            if (WebUrl(identity) is { } location)
+                return new("Microsoft 365", Leaf(location), Location: location);
+        }
+        // Bare SharePoint GUIDs need library context; hashes remain audit searches.
+        return value.Length is >= 20 and <= 256 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
+            !Guid.TryParse(value, out _) && !value.All(char.IsAsciiHexDigit)
+            ? new("Google Drive", "Google Drive document", value, GoogleDocumentUrl(value, null)) : null;
+    }
     private static string? Path(string? value) => WebUrl(value) is { } url ? new Uri(url).GetLeftPart(UriPartial.Path) : value?.Replace('\\', '/');
     private static string Leaf(string value) => Uri.UnescapeDataString((Path(value) ?? value).Split('/').Last());
     private static string Scope(FileIdentity file) => file.Provider == "Microsoft 365" && WebUrl(file.SiteUrl ?? file.Location) is { } url
@@ -185,6 +201,31 @@ public static class FileEvidence
             return new InvestigatedFile(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(group.Key))), identity, observations);
         }).OrderByDescending(file => file.LastSeen).ToArray();
     }
+    public static IReadOnlyList<InvestigatedFile> Group(InvestigationResult result)
+    {
+        var groups = Group(result.Events);
+        if (result.FileTarget is not { } target) return groups;
+        var key = target.DocumentId is { } id ? target.Provider + "|id|" + id : LocationKey(target)!;
+        var seed = new InvestigatedFile(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))), target, []);
+        if (target.DocumentId is not null && LocationKey(target) is { } location)
+        {
+            var atLocation = groups.Where(file => LocationKey(file.Identity) == location).ToArray();
+            if (atLocation.All(file => file.Identity.DocumentId is null || file.Key == seed.Key))
+            {
+                var related = groups.Where(file => file.Key == seed.Key || atLocation.Contains(file)).ToArray();
+                if (related.Length > 0)
+                {
+                    var merged = seed with { Identity = target with { Name = related.FirstOrDefault(file => file.Key == seed.Key)?.Identity.Name ?? target.Name },
+                        Observations = related.SelectMany(file => file.Observations).OrderByDescending(item => item.Timestamp).ToArray() };
+                    return groups.Except(related).Append(merged).OrderByDescending(file => file.LastSeen).ToArray();
+                }
+            }
+        }
+        if (groups.Any(file => file.Key == seed.Key)) return groups;
+        if (target.DocumentId is null && groups.Count(file => file.Identity.Provider == target.Provider &&
+            LocationKey(file.Identity) == LocationKey(target)) == 1) return groups;
+        return groups.Append(seed).ToArray();
+    }
     public static bool Matches(SecurityEvent item, string term) => Read(item).Any(record => Matches(record.File, term));
     private static bool Matches(FileIdentity file, string term)
     {
@@ -197,6 +238,11 @@ public static class FileEvidence
     {
         var exact = groups.FirstOrDefault(file => file.Key == original.Key);
         if (exact is not null) return exact;
+        if (original.Observations.Count == 0 && original.Identity.DocumentId is null && LocationKey(original.Identity) is { } location)
+        {
+            var located = groups.Where(file => LocationKey(file.Identity) == location).Take(2).ToArray();
+            return located.Length == 1 ? located[0] : null;
+        }
         // A path-only seed can acquire a native ID after more evidence arrives.
         // Follow the original observation, never a filename or an ambiguous path.
         var candidates = groups.Where(file => file.Observations.Any(original.Observations.Contains)).Take(2).ToArray();

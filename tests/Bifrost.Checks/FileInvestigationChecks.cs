@@ -26,6 +26,35 @@ internal static class FileInvestigationChecks
         }) }), "endpoint_data", new());
     public static async Task Run(Action<bool, string> check)
     {
+        var direct = FileEvidence.DirectTarget("CaseSensitiveDocument")!;
+        var empty = new InvestigationResult(direct.SearchValue, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, false, [], [], 0) { FileTarget = direct };
+        var emptyFile = FileEvidence.Group(empty).Single();
+        check(direct.Provider == "Google Drive" && direct.DocumentId == "CaseSensitiveDocument" && emptyFile.EventIds.Length == 0 &&
+            emptyFile.FirstSeen is null && emptyFile.CreatedAt is null && emptyFile.Owners.Length == 0,
+            "direct Google IDs create an investigable file without inventing audit events, owners or dates");
+        check(FileEvidence.Group(empty with { Events = [Google()] }).Single().Key == emptyFile.Key &&
+            FileEvidence.Group(JsonSerializer.Deserialize<InvestigationResult>(JsonSerializer.Serialize(empty))!).Single().Key == emptyFile.Key,
+            "direct file identity survives navigation serialization and joins the exact matching audit file");
+        check(new[] { "report.pdf", DocumentId, new string('a', 32), new string('f', 64), "../CaseSensitiveDocument", "CaseSensitiveDocument?x=y" }
+            .All(value => FileEvidence.DirectTarget(value) is null), "filenames, GUIDs, hashes and malformed IDs remain audit searches rather than guessed provider identities");
+        check(FileEvidence.DirectTarget("https://docs.google.com/document/d/AbC_0123-test/edit")?.DocumentId == "AbC_0123-test" &&
+            FileEvidence.DirectTarget("https://docs.google.com.evil.test/document/d/CaseSensitiveDocument/edit") is null,
+            "explicit Google file URLs preserve short case-sensitive IDs and reject spoofed providers");
+        var microsoftTarget = FileEvidence.DirectTarget("https://example.sharepoint.com/sites/Research/Shared%20Documents/Plan.docx?web=1")!;
+        var microsoftEmpty = empty with { FileTarget = microsoftTarget };
+        var microsoftSeed = FileEvidence.Group(microsoftEmpty).Single();
+        check(microsoftTarget.Provider == "Microsoft 365" && FileEvidence.FindSelected(
+            FileEvidence.Group(microsoftEmpty with { Events = [Microsoft()] }), microsoftSeed)?.Identity.DocumentId == DocumentId,
+            "a directly looked-up Microsoft path can gain an unambiguous native identity from audit history");
+        check(FileEvidence.FindSelected(FileEvidence.Group(microsoftEmpty with { Events = [Microsoft(), Microsoft(id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")] }), microsoftSeed)?.EventIds.Length == 0,
+            "ambiguous Microsoft path history never attaches a different file's events to the direct lookup");
+        var verified = microsoftEmpty with { FileTarget = microsoftTarget with { DocumentId = DocumentId } };
+        check(FileEvidence.Group(verified with { Events = [Microsoft(id: null)] }).Single().EventIds.Length == 1 &&
+            FileEvidence.Group(verified with { Events = [Microsoft(id: null)] }).Single().Identity.DocumentId == DocumentId,
+            "provider-verified IDs retain unambiguous path-only audit evidence without manufacturing a record");
+        check(FileEvidence.Group(verified with { Events = [Microsoft(id: null), Microsoft(id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")] })
+            .Single(file => file.Identity.DocumentId == DocumentId).EventIds.Length == 0,
+            "a provider's current ID cannot absorb audit history for a different file at the same location");
         foreach (var link in new[] {
             "https://docs.google.com/document/d/CaseSensitiveDocument/edit?usp=sharing",
             "https://docs.google.com/spreadsheets/u/0/d/CaseSensitiveDocument/edit#gid=0",
@@ -124,7 +153,7 @@ internal static class FileInvestigationChecks
         var service = new FileAccessService(factory, new(config), config, new(false));
         var identity = FileEvidence.Read(Microsoft()).Single().File;
         var current = await service.LoadAsync(identity, default);
-        check(current.Status == "available" && current.CreatedAt == DateTimeOffset.Parse("2025-01-01T00:00:00Z") &&
+        check(current.Status == "available" && current.DocumentId == DocumentId && current.CreatedAt == DateTimeOffset.Parse("2025-01-01T00:00:00Z") &&
             current.Permissions.Any(p => p.Principal == "owner@example.com") && current.Permissions.Any(p => p.Type == "Sharing link"),
             "Microsoft file lookup resolves a document library and returns current metadata and permission principals");
         check(current.Permissions.Any(permission => permission.LinkScope == "organization" && permission.PreventsDownload && permission.ExpiresAt is null) &&
@@ -167,6 +196,11 @@ internal static class FileInvestigationChecks
                 FileSharing.Summarize(published).Audiences.Single().Access == "Can view the published version",
                 "Google published-view permissions survive normalization and cannot be mistaken for editing the source file");
             handler.GooglePermissionPayload = null;
+            var directFile = FileEvidence.Group(new InvestigationResult("CaseSensitiveDocument", DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow,
+                false, [], [], 0) { FileTarget = FileEvidence.DirectTarget("CaseSensitiveDocument") }).Single();
+            var directSnapshot = await service.LoadAsync(directFile, default);
+            check(directSnapshot.Status == "available" && directSnapshot.Name == "Plan.docx" && directSnapshot.Permissions.Count == 2 && directFile.EventIds.Length == 0,
+                "current Google metadata and permissions load by document ID with no audit evidence in the time window");
             await OwnerChecks(service, handler, config, check);
             foreach (var (code, description, expected) in new[] {
                 ("unauthorized_client", "Client is unauthorized", "numeric client_id"),
@@ -487,5 +521,33 @@ internal static class FileInvestigationChecks
                 (await FilePost(manual.Id, "unknown-file")).StatusCode == HttpStatusCode.NotFound,
                 endpoint + " rejects missing antiforgery, another investigator's cache and unknown file identities");
         }
+        var directResult = new InvestigationResult("CaseSensitiveDocument", now.AddDays(-1), now, false, [], [], 0)
+            { FileTarget = FileEvidence.DirectTarget("CaseSensitiveDocument"), NetworkPolicyVersion = version };
+        var direct = cache.Save(owner, new() { Kind = InvestigationKind.File, Account = directResult.Account }, directResult, "File provider lookup", rememberLatest: false)!;
+        var directKey = FileEvidence.Group(directResult).Single().Key;
+        cache.SaveFileAccess(owner, direct.Id, directKey, new("available", "Google Drive", now, "Current permissions", [],
+            CreatedAt: now.AddYears(-1), Name: "File without recent logs", Owners: ["owner@example.com"]));
+        using var directRequest = new HttpRequestMessage(HttpMethod.Get, "/investigate/file?investigation=" + direct.Id + "&fileKey=" + directKey);
+        directRequest.Headers.Add("Cookie", cookie);
+        var directResponse = await web.SendAsync(directRequest);
+        var directHtml = await directResponse.Content.ReadAsStringAsync();
+        check(directResponse.StatusCode == HttpStatusCode.OK && directHtml.Contains("File without recent logs") && directHtml.Contains("owner@example.com") &&
+            directHtml.Contains("No loaded events in this time range") && directHtml.Contains("id=\"file-access-form\"") && !directHtml.Contains("id=\"file-results-title\""),
+            "a provider-backed file page renders metadata, permission controls and an empty timeline with no matching audit records");
+        using var historyRequest = new HttpRequestMessage(HttpMethod.Post, "/FileEvidence") { Content = new FormUrlEncodedContent(new Dictionary<string, string> {
+            ["Investigation"] = direct.Id, ["FileKey"] = directKey, ["__RequestVerificationToken"] = WebUtility.HtmlDecode(csrf) }) };
+        historyRequest.Headers.Add("Cookie", cookie);
+        var historyResponse = await web.SendAsync(historyRequest);
+        var historyParameters = QueryHelpers.ParseQuery(new Uri(web.BaseAddress!, historyResponse.Headers.Location!).Query);
+        var historySaved = cache.Get(owner, historyParameters["investigation"], InvestigationKind.File)!;
+        check(historyResponse.StatusCode == HttpStatusCode.Redirect && historyParameters["fileKey"] == directKey && historySaved.Result.Events.Count == 0 &&
+            historySaved.Result.FileTarget?.DocumentId == directResult.Account && cache.GetFileAccess(owner, historySaved.Id, directKey)?.Name == "File without recent logs",
+            "an empty audit refresh preserves the direct file selection and provider snapshot in the new navigation cache entry");
+        using var accessRequest = new HttpRequestMessage(HttpMethod.Post, "/FileAccess") { Content = new FormUrlEncodedContent(new Dictionary<string, string> {
+            ["Investigation"] = historySaved.Id, ["FileKey"] = directKey, ["__RequestVerificationToken"] = WebUtility.HtmlDecode(csrf) }) };
+        accessRequest.Headers.Add("Cookie", cookie);
+        var accessResponse = await web.SendAsync(accessRequest);
+        check(accessResponse.StatusCode == HttpStatusCode.OK && (await accessResponse.Content.ReadAsStringAsync()).Contains("Google Drive is not configured"),
+            "current-access refresh resolves a direct file without logs and reports provider setup rather than a missing investigation");
     }
 }

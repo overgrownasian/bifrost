@@ -49,6 +49,11 @@
         await wait(()=>!$('refresh').disabled&&document.getElementById('file-sharing-status').textContent.includes('Synthetic review expired.'));
         check(window.resourceFixture.writes===1&&$('status').textContent.includes('Synthetic review expired.'),'refreshing permissions after a rejected response preserves the execution error and does not repeat a write');
         window.resourceFixture.failExecute=false;$('status-form').requestSubmit();await wait(()=>!$('refresh').disabled);
+        window.resourceFixture.emptyStatus=true;$('status-form').requestSubmit();await wait(()=>!$('refresh').disabled);
+        check($('status').textContent==='No response targets available.'&&$('messages').children.length===2&&
+            !$('status').textContent.includes('Directory API'),'empty-provider details appear once in the response panel, separate from the summary');
+        window.resourceFixture.emptyStatus=false;$('status-form').requestSubmit();await wait(()=>!$('refresh').disabled);
+        check($('messages').children.length===0,'successful refresh removes obsolete provider errors');
         if(location.hash==='#review'){
             sharing.querySelector('button[aria-label="Remove for contractor@example.org"]').click();$('permission').value='p1';$('reason').value='Review an unexpected external sharing grant';$('prepare-form').requestSubmit();await wait(()=>!$('execute-form').hidden);
         }

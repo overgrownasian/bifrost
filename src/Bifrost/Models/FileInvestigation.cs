@@ -36,4 +36,5 @@ public sealed record FileAccessSnapshot(string Status, string Provider, DateTime
     public string? CheckedAs { get; init; }
     public string? DriveId { get; init; }
     public string? ItemId { get; init; }
+    public string? DocumentId { get; init; }
 }

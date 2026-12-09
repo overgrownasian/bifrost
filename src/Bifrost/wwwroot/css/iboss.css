@@ -9,7 +9,8 @@
 .investigation-progress .source-name { font-weight: 600; }
 .investigation-progress .source-state { color: var(--muted); }
 @keyframes investigation-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .investigation-progress[data-loading="true"]::before { animation: none; } }
+/* Keep loading feedback visible at a slower pace, overriding the global motion reset only for this indicator. */
+@media (prefers-reduced-motion: reduce) { .investigation-progress[data-loading="true"]::before { animation: investigation-spin 2.4s linear infinite !important; } }
 @media (max-width: 650px) { .investigation-progress-sources { margin-left: 0; flex-basis: 100%; } }
 .iboss-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #0c1e2c); color: var(--text); }
 .iboss-dialog::backdrop { background: #020b13cc; }

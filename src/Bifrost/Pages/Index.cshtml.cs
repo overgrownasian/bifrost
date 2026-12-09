@@ -8,7 +8,7 @@ namespace Bifrost.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class IndexModel(InvestigationService investigations, GraphConnection graph, InvestigationCache cache,
-    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, ManagedIpBlocklist blocklist, AccessMode access, IbossConnection iboss, InvestigationRunner runner) : PageModel
+    AuthenticationNetworks networks, IpReputationService reputation, ApplePrivateRelayService privateRelay, ManagedIpBlocklist blocklist, AccessMode access, IbossConnection iboss, InvestigationRunner runner, FileAccessService fileAccess) : PageModel
 {
     [TempData] public string? BlocklistMessage { get; set; }
     public bool CanBlockIp => !access.LocalDemo && Result is { IsDemo: false } && Type.Kind == InvestigationKind.IP;
@@ -75,14 +75,14 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
     {
         if (Type.Kind == InvestigationKind.File && Result is not null)
         {
-            Files = FileEvidence.Group(Result.Events);
+            Files = FileEvidence.Group(Result);
             FilePage = Math.Clamp(FilePage, 1, FilePages);
             if (FileKey is null && Files.Count == 1) FileKey = Files[0].Key;
             if (FileKey is null) return true;
             SelectedFile = Files.FirstOrDefault(file => file.Key == FileKey);
             if (SelectedFile is null) return false;
             Result = Result with { Events = Result.Events.Where(item => SelectedFile.EventIds.Contains(item.Id)).ToArray() };
-            FileAccess = Saved is null ? null : cache.GetFileAccess(User, Saved.Id, SelectedFile.Key);
+            FileAccess = Saved is null ? FileAccess : cache.GetFileAccess(User, Saved.Id, SelectedFile.Key);
             return true;
         }
         if (Type.Kind != InvestigationKind.Email || Result is null) return true;
@@ -141,6 +141,24 @@ public sealed class IndexModel(InvestigationService investigations, GraphConnect
         if (!SelectType()) return NotFound();
         if (Query.Kind != Type.Kind) ModelState.AddModelError("Query.Kind", "The search type changed. Open the investigation from the navigation and try again.");
         if (!ModelState.IsValid) return Page();
+        if (Type.Kind == InvestigationKind.File && !IsDemo && !access.LocalDemo && FileEvidence.DirectTarget(Query.Account) is { } target)
+        {
+            FileAccess = await fileAccess.LoadAsync(target, cancellationToken);
+            if (FileAccess.Status is "available" or "partial")
+                target = target with { Name = FileAccess.Name ?? target.Name, DocumentId = FileAccess.DocumentId ?? target.DocumentId,
+                    Location = FileEvidence.DocumentUrl(target with { Location = FileAccess.Location }) ?? target.Location };
+            var (start, end) = Query.Window(DateTimeOffset.UtcNow);
+            Result = networks.Assess(new(Query.Account.Trim(), start, end, false, [], [], 0) { FileTarget = target });
+            FileKey = FileEvidence.Group(Result).Single().Key;
+            Saved = cache.Save(User, Query, Result, "File provider lookup");
+            if (Saved is not null)
+            {
+                cache.SaveFileAccess(User, Saved.Id, FileKey, FileAccess);
+                return RedirectToPage("/Index", new { kind = "file", investigation = Saved.Id, fileKey = FileKey });
+            }
+            CacheNotice = "Current file information is shown below, but navigation caching is unavailable. Run the search again to load audit history.";
+            return PrepareEmailView() ? Page() : NotFound();
+        }
         if (!IsDemo && !access.LocalDemo && Type.Kind is InvestigationKind.User or InvestigationKind.URL)
         {
             Saved = runner.Start(User, Query, Refresh);

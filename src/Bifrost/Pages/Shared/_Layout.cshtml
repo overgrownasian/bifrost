@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="dark" />
 <title>@ViewData["Title"] · BIFROST</title>
-<link rel="icon" href="~/mark.svg" type="image/svg+xml" />
+<link rel="icon" href="~/mark.png" type="image/png" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/user-remediation.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/investigation-response.css" asp-append-version="true" />
@@ -27,7 +27,7 @@
 <a class="skip-link" href="#main">Skip to investigation</a>
 <div class="app-shell">
 <aside class="rail" aria-label="Workspace">
-<a class="brand" asp-page="/Index" asp-route-kind="user" aria-label="BIFROST home"><img src="~/mark.svg" width="34" height="40" alt="" /><span>BIFROST<small>@(string.IsNullOrWhiteSpace(Configuration["Organization:Name"]) ? "Security investigations" : Configuration["Organization:Name"])</small></span></a>
+<a class="brand" asp-page="/Index" asp-route-kind="user" aria-label="BIFROST home"><img src="~/mark.png" asp-append-version="true" width="48" height="48" alt="" /><span>BIFROST<small>@(string.IsNullOrWhiteSpace(Configuration["Organization:Name"]) ? "Security investigations" : Configuration["Organization:Name"])</small></span></a>
 <div class="rail-divider"></div>
 <details class="workspace-navigation" open><summary>Investigations and settings</summary>
 <nav aria-label="Main navigation">

@@ -66,6 +66,7 @@ public sealed record SourceNetworkAssessment(string Status, IReadOnlyList<Source
 public sealed record InvestigationResult(string Account, DateTimeOffset Start, DateTimeOffset End,
     bool IsDemo, IReadOnlyList<SecurityEvent> Events, IReadOnlyList<string> Warnings, int RecordsScanned)
 {
+    public FileIdentity? FileTarget { get; init; }
     public bool IsLoading { get; init; }
     public IReadOnlyList<InvestigationSourceStatus> SourceStatus { get; init; } = [];
     public IReadOnlyList<string> SearchSources { get; init; } = ["Adlumin"];

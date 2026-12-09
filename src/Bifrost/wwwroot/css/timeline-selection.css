@@ -7,7 +7,7 @@
 .timeline-selection input:disabled,.timeline-select input:disabled{cursor:default;opacity:.5}
 .timeline-event{display:grid;grid-template-columns:36px minmax(0,1fr);border-bottom:1px solid var(--line)}
 .timeline-event .event-row{border-bottom:0;padding-left:8px}
-.timeline-select{display:flex;align-items:center;justify-content:center;align-self:start;min-height:44px;margin:8px 0 0 6px;cursor:pointer}
+.timeline-select{position:relative;display:flex;align-items:center;justify-content:center;align-self:start;min-height:44px;margin:8px 0 0 6px;cursor:pointer}
 .timeline-event.is-selected-for-case{box-shadow:inset 3px 0 0 var(--teal)}
 .timeline-event.is-selected-for-case .event-copy>strong{color:var(--teal)}
 .timeline-event:not(:last-child) .timeline-marker:after{display:block}

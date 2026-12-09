@@ -36,11 +36,16 @@ public sealed class MailResponder(ResourceHttp http,IConfiguration config,TimePr
         {
             if(!Enabled(google)||google&&!http.GoogleDomain(mailbox))continue;
             var provider=google?"Google Gmail":"Microsoft 365 mail";
+            var stage="Account protection";
             try
             {
                 ProtectAccount(user,config,mailbox);
-                var token=await Token(google,mailbox,ct);var mailboxId=await VerifyMailbox(google,mailbox,token,ct);ProtectAccount(user,config,mailbox,mailboxId);
+                stage=google?"Google OAuth authorization (gmail.modify)":"Microsoft Graph authorization";
+                var token=await Token(google,mailbox,ct);
+                stage=google?"Admin SDK Directory API — recipient verification":"Microsoft Graph — mailbox verification";
+                var mailboxId=await VerifyMailbox(google,mailbox,token,ct);ProtectAccount(user,config,mailbox,mailboxId);
                 var endpoint=(google?Gmail+Esc(mailbox):Graph+Esc(mailboxId))+"/messages";
+                stage=google?"Gmail API — exact-message search":"Microsoft Graph — exact-message search";
                 var response=await http.Get(endpoint+(google?"?includeSpamTrash=true&maxResults=26&q="+Esc("rfc822msgid:"+id):"?$top=26&$select=id&$filter="+Esc("internetMessageId eq '"+id.Replace("'","''")+"'")),token,ct);
                 var copies=Items(response,google?"messages":"value");
                 if(copies.Length>25||Text(response,google?"nextPageToken":"@odata.nextLink") is not null)throw new RemediationException("Too many matching mailbox copies; narrow the evidence before responding.");
@@ -48,11 +53,12 @@ public sealed class MailResponder(ResourceHttp http,IConfiguration config,TimePr
                 {
                     if(Text(copy,"id") is not {Length:>0} copyId)continue;
                     var target=new ResponseTarget(provider,copyId,mailbox+" — "+message.Subject,"Unknown",new(){["Mailbox"]=mailbox,["Mailbox ID"]=mailboxId,["Internet Message-ID"]=id},[],[],clock.GetUtcNow());
+                    stage=google?"Gmail API — message verification":"Microsoft Graph — message verification";
                     targets.Add(await Read(target,token,ct));
                 }
                 if(copies.Length==0)messages.Add(provider+": no exact copy found in "+mailbox+".");
             }
-            catch(RemediationException error){messages.Add(provider+" · "+mailbox+": "+error.Message);}
+            catch(RemediationException error){messages.Add(provider+" · "+mailbox+": "+stage+". "+error.Message);}
         }
         if(recipients.Length==0)messages.Add("No individual recipients are recorded for this message. Group membership is not expanded.");
         return new(targets.DistinctBy(t=>t.Key).ToArray(),messages.ToArray());

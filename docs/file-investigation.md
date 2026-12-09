@@ -36,6 +36,22 @@ permission histories collapse; controls wrap on narrow screens.
 
 ## Evidence boundaries
 
+Standalone Google Drive document IDs and Google document URLs now open a direct
+provider lookup before loading audit history. Complete SharePoint/OneDrive for
+Business file paths also use the existing Microsoft provider connection. The
+file remains available for current metadata, permissions and authorized response
+when the selected time window returns zero audit records. Provider metadata is
+kept separate from events; it does not create a synthetic log or first-seen date.
+Audit refresh and cached navigation preserve the selected file and its snapshot.
+
+Bare opaque IDs of 20–256 letters, digits, hyphens or underscores are treated as
+Google IDs, except GUIDs and hexadecimal hashes. A Google document URL resolves
+ambiguous IDs explicitly. Bare Microsoft document GUIDs still search logs; direct
+Microsoft lookup needs the complete file path to identify its site and library.
+Provider credentials must already have access to the file. With no audit owner
+available, Google uses the configured delegated account to discover its owner;
+inaccessible files return the provider's access error rather than an empty log result.
+
 The event inspector and file overview provide **Open document** links from
 structured file evidence. Google `doc_id` and `doc_type` reconstruct a Docs,
 Sheets or Slides editor URL; other types use the Drive viewer. Microsoft links

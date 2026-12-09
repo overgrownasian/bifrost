@@ -20,7 +20,7 @@ public sealed class FileResponder(FileAccessService files,ResourceHttp http,ICon
         http.GoogleToken("GoogleDrive",target.Facts["Checked as"],"https://www.googleapis.com/auth/drive",ct):http.MicrosoftToken(ct);
     public async Task<ResponseStatus> Load(SavedInvestigation saved,string? selection,ClaimsPrincipal user,CancellationToken ct)
     {
-        var selected=FileEvidence.Group(saved.Result.Events).SingleOrDefault(f=>f.Key==selection);
+        var selected=FileEvidence.Group(saved.Result).SingleOrDefault(f=>f.Key==selection);
         if(selected is null)return new([], ["Select a file to load its response options."]);
         if(selected.Identity.Provider is not ("Microsoft 365" or "Google Drive"))return new([], ["This file has no supported Microsoft 365 or Google Drive resource identity. Use its endpoint provider for local files."]);
         if(!Enabled(selected.Identity.Provider))return new([], ["Enable this file provider under Settings → Response & remediation to load response options."]);

@@ -72,8 +72,8 @@
         if(!rows.length)$("history").append(node("p","No matching response history.","remediation-note"));
     }
     async function load(){
-        if(busy||loading)return;loading=true;refreshDisabled(true);setStatus("Checking current provider state…");targets=[];renderTargets();$("actions").replaceChildren();
-        try{const data=await send(form);targets=data.targets;actions=data.actions;history=data.history;actorEmail=data.actorEmail;$("messages").replaceChildren(...data.messages.map(text=>node("p",text)));renderTargets();renderHistory();setStatus(targets.length?targets.length+" resource"+(targets.length===1?"":"s")+" checked · "+local(new Date()):data.messages.join(" ")||"No response targets available.");}
+        if(busy||loading)return;loading=true;refreshDisabled(true);setStatus("Checking current provider state…");targets=[];renderTargets();$("actions").replaceChildren();$("messages").replaceChildren();
+        try{const data=await send(form);targets=data.targets;actions=data.actions;history=data.history;actorEmail=data.actorEmail;$("messages").replaceChildren(...data.messages.map(text=>node("p",text)));renderTargets();renderHistory();setStatus(targets.length?targets.length+" resource"+(targets.length===1?"":"s")+" checked · "+local(new Date()):"No response targets available.");if(sharingStatus&&!targets.length&&data.messages.length)sharingStatus.textContent=data.messages.join(" ");}
         catch(error){targets=[];renderTargets();setStatus(error.message);}
         finally{loading=false;refreshDisabled(false);renderActions();}
     }

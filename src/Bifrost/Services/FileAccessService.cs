@@ -193,7 +193,8 @@ public sealed class FileAccessService(IHttpClientFactory clients, GraphConnectio
             (next is null && permissions.Count < 1000 ? "Sharing permissions returned by Microsoft." : "Permission results reached the limit; coverage is partial.") +
             " Group membership and conditional access are not expanded. Provider visibility limits may apply.",
             permissions.Distinct().Take(1000).ToArray(), Date(Text(item, "createdDateTime")), Text(item, "name"), Text(item, "webUrl"),
-            permissions.Where(p => p.Role.Split(", ").Contains("owner")).Select(p => p.Principal).Distinct().ToArray()) { DriveId=driveId, ItemId=Text(item,"id") };
+            permissions.Where(p => p.Role.Split(", ").Contains("owner")).Select(p => p.Principal).Distinct().ToArray()) {
+                DriveId=driveId, ItemId=Text(item,"id"), DocumentId=Guid.TryParse(Text(item,"sharepointIds.listItemUniqueId"),out var documentId) && documentId != Guid.Empty ? documentId.ToString("D") : null };
     }
     private static string EncodePath(string path) => string.Join("/", Uri.UnescapeDataString(path).Split('/').Select(Esc));
     private static bool IsUnder(Uri location, string driveUrl) => FileEvidence.WebUrl(driveUrl) is { } safe && new Uri(safe) is var drive &&

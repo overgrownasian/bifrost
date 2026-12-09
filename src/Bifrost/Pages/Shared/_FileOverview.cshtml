@@ -3,6 +3,7 @@
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
 var file = Model.SelectedFile!;
+var current = Model.FileAccess;
 var sharing = file.Observations.Where(item => item.Category == "sharing").ToArray();
 var accessing = file.Observations.Where(item => item.Category == "access").ToArray();
 var loadHistory = Model.Saved?.Origin != "File investigation";
@@ -15,7 +16,7 @@ var manageSharing = Bifrost.Models.RemediationRules.Allowed(User,Access,Configur
 @if (Model.Files.Count > 1 && Model.Saved is { } navigation) {
 <a class="text-button" asp-page="/Index" asp-route-kind="file" asp-route-investigation="@navigation.Id">Back to files</a>
 }
-<h2 id="file-title">@file.Identity.Name</h2>
+<h2 id="file-title">@(current?.Name ?? file.Identity.Name)</h2>
 </div><span class="file-host">@file.Identity.Provider</span></div>
 @if (Bifrost.Services.FileEvidence.DocumentUrl(file.Identity) is { } documentUrl)
 {
@@ -23,11 +24,12 @@ var manageSharing = Bifrost.Models.RemediationRules.Allowed(User,Access,Configur
 }
 else { <p class="file-location">@(file.Identity.Location ?? file.Identity.Device ?? "Location not reported")</p> }
 <dl class="file-facts">
-<div><dt>Owner reported in logs</dt><dd>@(file.Owners.Length > 0 ? string.Join("; ", file.Owners) : "Not reported")</dd></div>
-<div><dt>Created</dt><dd>@if (file.CreatedAt is { } created) { <time data-cache-time datetime="@created.ToString("O")">@created.ToString("u")</time> } else { <span>Not reported in loaded logs</span> }</dd></div>
-<div><dt>First observed in this window</dt><dd>@if (file.FirstSeen is { } first) { <time data-cache-time datetime="@first.ToString("O")">@first.ToString("u")</time> } else { <span>Unknown</span> }</dd></div>
+<div><dt>@(current?.Owners?.Count > 0 ? "Current owner" : "Owner reported in logs")</dt><dd>@(current?.Owners?.Count > 0 ? string.Join("; ", current.Owners) : file.Owners.Length > 0 ? string.Join("; ", file.Owners) : "Not reported")</dd></div>
+<div><dt>@(current?.CreatedAt is not null ? "Created (provider)" : "Created")</dt><dd>@if ((current?.CreatedAt ?? file.CreatedAt) is { } created) { <time data-cache-time datetime="@created.ToString("O")">@created.ToString("u")</time> } else { <span>Not reported</span> }</dd></div>
+<div><dt>First observed in this window</dt><dd>@if (file.FirstSeen is { } first) { <time data-cache-time datetime="@first.ToString("O")">@first.ToString("u")</time> } else { <span>No loaded events in this time range</span> }</dd></div>
 <div><dt>Document ID</dt><dd>@(file.Identity.DocumentId ?? file.Identity.Hash ?? "Not reported")</dd></div>
 </dl>
+@if (Model.Result?.FileTarget is not null) { <p class="file-note">Current provider information is independent of the time range. Audit history below uses the selected window.</p> }
 @if (Model.Saved is { } saved && !Model.Result!.IsDemo) {
 <form method="post" asp-page="/FileEvidence" id="file-evidence-form" data-autoload="@(loadHistory ? "true" : "false")" class="file-actions">
 <input type="hidden" name="Investigation" value="@saved.Id" /><input type="hidden" name="FileKey" value="@file.Key" />
