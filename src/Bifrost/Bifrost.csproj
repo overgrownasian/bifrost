@@ -15,7 +15,7 @@
     <Content Include="Remediation/ActiveDirectory.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="appsettings.Local.json;appsettings.Production.json;secrets.json" />
     <None Remove="appsettings.Local.json;appsettings.Production.json;secrets.json" />
-    <PackageReference Include="Microsoft.Identity.Web" Version="4.18.0" />
+    <PackageReference Include="Microsoft.Identity.Web" Version="4.19.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
   </ItemGroup>
 
